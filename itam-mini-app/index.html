@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101011">
+  <title>ITAM.Bot</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div class="app">
+    <header class="app-header">
+      <a class="brand" href="#today" aria-label="ITAM, сегодня"><span class="brand-initial">i<span class="santa-hat" aria-hidden="true"></span></span>t·am<span class="brand-snow" aria-hidden="true">
+          <span style="--start: 6%; --duration: 4.1s; --delay: -1.2s; --drift: 4px"></span>
+          <span style="--start: 20%; --duration: 4.8s; --delay: -3.2s; --drift: -3px; --size: 3px"></span>
+          <span style="--start: 34%; --duration: 3.6s; --delay: -.6s; --drift: 3px"></span>
+          <span style="--start: 51%; --duration: 5.2s; --delay: -2.1s; --drift: -4px"></span>
+          <span style="--start: 65%; --duration: 4.4s; --delay: -3.4s; --drift: 5px; --size: 3px"></span>
+          <span style="--start: 79%; --duration: 3.9s; --delay: -1.8s; --drift: -3px"></span>
+          <span style="--start: 92%; --duration: 4.7s; --delay: -2.8s; --drift: 3px"></span>
+        </span>
+      </a>
+      <button type="button" class="qr icon-button" id="check-in" aria-label="Отметить посещение"></button>
+    </header>
+    <div id="subnavigation"></div>
+    <main id="screen" tabindex="-1"></main>
+    <nav id="navigation" aria-label="Основные разделы"></nav>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <div class="dialog-header">
+      <h2 id="dialog-title"></h2>
+      <form method="dialog"><button class="icon-button" aria-label="Закрыть">×</button></form>
+    </div>
+    <div id="dialog-content"></div>
+  </dialog>
+</body>
+</html>
