@@ -55,7 +55,7 @@ def setup():
     CREATE TABLE IF NOT EXISTS groupset(name TEXT PRIMARY KEY,lessons TEXT);
     CREATE TABLE IF NOT EXISTS courses(item INTEGER PRIMARY KEY REFERENCES items,lessons TEXT);
     CREATE TABLE IF NOT EXISTS terms(item INTEGER PRIMARY KEY REFERENCES items,format TEXT,club INTEGER REFERENCES items,ends TEXT,repeat TEXT,finish TEXT);
-    CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY,kind TEXT,title TEXT,body TEXT,place TEXT,start TEXT,capacity INTEGER,updated TEXT,change TEXT DEFAULT '',contact TEXT,photo BLOB);
+    CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY,kind TEXT,title TEXT,body TEXT,place TEXT,start TEXT,capacity INTEGER,updated TEXT,change TEXT DEFAULT '',contact TEXT,photo BLOB,reward_text TEXT DEFAULT '',reward_type TEXT DEFAULT 'medal');
     CREATE TABLE IF NOT EXISTS members(item INTEGER REFERENCES items,id INTEGER REFERENCES students,PRIMARY KEY(item,id));
     CREATE TABLE IF NOT EXISTS files(id INTEGER PRIMARY KEY,item INTEGER REFERENCES items,title TEXT,opens TEXT,filename TEXT,data BLOB);
     CREATE TABLE IF NOT EXISTS codes(item INTEGER PRIMARY KEY REFERENCES items,code TEXT UNIQUE,expires INTEGER,day TEXT);
@@ -66,6 +66,17 @@ def setup():
     CREATE TABLE IF NOT EXISTS feedback(id INTEGER PRIMARY KEY,student INTEGER REFERENCES students,item INTEGER REFERENCES items,anonymous INTEGER DEFAULT 0,kind TEXT,message TEXT,created TEXT);
     CREATE TABLE IF NOT EXISTS disputes(id INTEGER PRIMARY KEY,student INTEGER REFERENCES students,item INTEGER REFERENCES items,day TEXT,reason TEXT,status TEXT DEFAULT 'pending',created TEXT,reviewed TEXT);
     """)
+    migrations = {
+        'items': {'reward_text': "TEXT DEFAULT ''", 'reward_type': "TEXT DEFAULT 'medal'"},
+        'profiles': {'contact': "TEXT DEFAULT ''"},
+        'achievements': {'item': 'INTEGER REFERENCES items', 'anonymous': 'INTEGER DEFAULT 0'},
+        'feedback': {'item': 'INTEGER REFERENCES items', 'anonymous': 'INTEGER DEFAULT 0'},
+    }
+    for table, columns in migrations.items():
+        existing = {row[1] for row in db.execute(f'pragma table_info({table})')}
+        for column, definition in columns.items():
+            if column not in existing:
+                db.execute(f'alter table {table} add column {column} {definition}')
     if DEMO and not db.execute('select 1 from items').fetchone():
         template = (ROOT / 'itam-mini-app/schedule.csv').read_text('utf-8-sig')
         for n, group in enumerate(('ИКН-01 · демо','ИНМ-01 · демо'), 1):
@@ -91,6 +102,11 @@ def setup():
                 select 'Ментор',?,?,?,'',30,? where not exists
                 (select 1 from items where kind='Ментор' and title=?)""",
                 (name,about,field,now().isoformat(),name))
+    for title in ('ACM MISIS', 'GameDev MISIS'):
+        db.execute("""insert into items(kind,title,body,place,start,capacity,updated,contact)
+            select 'Клуб',?,'Студенческое сообщество: проекты, практика и командная работа.','Студенческий клуб','',0,?,''
+            where not exists(select 1 from items where kind='Клуб' and title=?)""",
+            (title,now().isoformat(),title))
     for channel, (title, description) in news.CLUBS.items():
         db.execute("""insert into items(kind,title,body,place,start,capacity,updated,contact)
                     select 'Клуб',?,?,?,'',0,?,? where not exists
@@ -115,6 +131,7 @@ def setup():
             (103,'Ника','ЭУП-01 · демо','Исследую данные и продуктовые гипотезы.','SQL, аналитика, продукт')]:
             db.execute('insert or ignore into students(id,name,grp) values(?,?,?)',(uid,name,group))
             db.execute('insert or ignore into profiles(id,about,interests,contact,public) values(?,?,?,"lera_demo",1)',(uid,about,interests))
+    sync_approved_rewards(db)
     db.close()
 
 
@@ -218,7 +235,7 @@ def state():
     lessons = json.loads(me['custom'] or (group[0] if group else '[]'))
     me['custom'] = bool(me['custom'])
     me['calendar'] = json.loads(me['calendar'])
-    items = [dict(r) for r in g.db.execute("""select id,kind,title,body,place,start,capacity,updated,change,contact,photo is not null as photo,
+    items = [dict(r) for r in g.db.execute("""select id,kind,title,body,place,start,capacity,updated,change,contact,reward_text,reward_type,photo is not null as photo,
         (select count(*) from members where item=items.id) as taken,
         exists(select 1 from members where item=items.id and id=?) as joined from items order by updated desc,id desc""",(g.uid,))]
     for item in items:
@@ -245,7 +262,7 @@ def state():
     profile['public'] = bool(profile['public'])
     me.update(profile)
     me['level'] = me['xp'] // 100 + 1
-    achievements = [dict(r) for r in g.db.execute("""select a.id,a.student,s.name,a.kind,a.title,a.description,a.status,a.filename,a.created
+    achievements = [dict(r) for r in g.db.execute("""select a.id,a.student,a.item,s.name,a.kind,a.title,a.description,a.status,a.filename,a.created
         from achievements a join students s on s.id=a.student where a.student=? or ? order by a.id desc""",(g.uid,g.admin))]
     disputes = [dict(r) for r in g.db.execute("""select d.id,d.student,s.name,i.title,d.day,d.reason,d.status,d.created
         from disputes d join students s on s.id=d.student join items i on i.id=d.item where d.student=? or ? order by d.id desc""",(g.uid,g.admin))]
@@ -257,9 +274,8 @@ def state():
                    achievements=achievements,disputes=disputes,people=people,rewards=rewards,feedback=feedback)
 
 
-DEFAULT_SETTINGS = {'navOrder':['today','events','opportunities','profile'],'hidden':[],'theme':'dark',
-                    'accent':'#A398FF','wallpaper':'grid','banner':'default'}
-REWARD_ASSETS = {'wallpaper:champion','banner:hackathon-gold'}
+DEFAULT_SETTINGS = {'navOrder':['today','events','opportunities','profile'],'hidden':[],'theme':'dark','font':'standard',
+                    'accent':'#A398FF','wallpaper':'grid','banner':'default','medal':''}
 
 
 def clean_settings(raw):
@@ -271,20 +287,55 @@ def clean_settings(raw):
         order = value.get('navOrder',[])
         result['navOrder'] = [x for x in order if x in DEFAULT_SETTINGS['navOrder']]
         result['navOrder'] += [x for x in DEFAULT_SETTINGS['navOrder'] if x not in result['navOrder']]
-        result['hidden'] = [x for x in value.get('hidden',[]) if x in ('today','events','opportunities','profile','mentors','people','Курс','Хакатон','Встреча')]
+        result['hidden'] = [x for x in value.get('hidden',[]) if x in ('today','events','opportunities','mentors','people','Курс','Хакатон','Встреча')]
         if len([x for x in result['navOrder'] if x not in result['hidden']]) < 1:
             result['hidden'] = []
         if value.get('theme') in ('dark','light'):
             result['theme'] = value['theme']
+        if value.get('font') in ('standard','pixel'):
+            result['font'] = value['font']
         if re.fullmatch(r'#[0-9A-Fa-f]{6}',str(value.get('accent',''))):
             result['accent'] = value['accent'].upper()
-        if value.get('wallpaper') in ('grid','plain','dots','champion'):
+        earned = lambda name: bool(re.fullmatch(r'achievement:[1-9]\d*',str(value.get(name,''))))
+        if value.get('wallpaper') in ('grid','plain','dots','champion') or earned('wallpaper'):
             result['wallpaper'] = value['wallpaper']
-        if value.get('banner') in ('default','hackathon-gold'):
+        if value.get('banner') in ('default','hackathon-gold') or earned('banner'):
             result['banner'] = value['banner']
+        if value.get('medal') == '' or earned('medal'):
+            result['medal'] = value['medal']
         return result
     except (TypeError,ValueError,json.JSONDecodeError):
         return dict(DEFAULT_SETTINGS)
+
+
+def achievement_reward_types(db, item_id):
+    if not item_id:
+        return ('medal','wallpaper','banner')
+    row = db.execute("select reward_type from items where id=? and kind='Хакатон'",(item_id,)).fetchone()
+    return (row[0],) if row else ()
+
+
+def sync_approved_rewards(db):
+    """Добавляет персональные награды победам, одобренным до их появления."""
+    latest = {}
+    rows = db.execute("""select a.id,a.student,a.item,i.reward_type from achievements a
+        left join items i on i.id=a.item where a.kind='hackathon_win' and a.status='approved' order by a.id""").fetchall()
+    for row in rows:
+        key = row['id']
+        types = (row['reward_type'],) if row['item'] else ('medal','wallpaper','banner')
+        if 'medal' in types:
+            latest[row['student']] = key
+        rewards = ['badge:achievement','badge:hackathon-winner','wallpaper:champion','banner:hackathon-gold']
+        rewards += [f'{kind}:achievement:{key}' for kind in types]
+        for reward in rewards:
+            db.execute('insert or ignore into rewards values(?,?)',(row['student'],reward))
+    for student, key in latest.items():
+        current = db.execute('select settings from profiles where id=?',(student,)).fetchone()
+        if current:
+            settings = clean_settings(current[0])
+            if not settings['medal']:
+                settings['medal'] = f'achievement:{key}'
+                db.execute('update profiles set settings=? where id=?',(json.dumps(settings),student))
 
 
 @app.post('/api/profile')
@@ -292,17 +343,19 @@ def save_profile():
     about = request.form.get('about','').strip()
     interests = request.form.get('interests','').strip()
     contact = request.form.get('contact','').strip().lstrip('@')
-    contact = request.form.get('contact','').strip().lstrip('@')
     if len(about)>1000 or len(interests)>500:
         abort(422,'Сократи описание до 1000 и интересы до 500 символов')
+    if contact and not re.fullmatch(r'[A-Za-z0-9_]{5,32}',contact):
+        abort(422,'Проверь имя пользователя Telegram')
     current = g.db.execute('select settings from profiles where id=?',(g.uid,)).fetchone()[0]
     if 'settings' in request.form:
         settings = clean_settings(request.form['settings'])
         owned = {r[0] for r in g.db.execute('select reward from rewards where student=?',(g.uid,))}
-        if settings['wallpaper']=='champion' and 'wallpaper:champion' not in owned:
-            abort(403,'Эти обои ещё не открыты')
-        if settings['banner']=='hackathon-gold' and 'banner:hackathon-gold' not in owned:
-            abort(403,'Этот баннер ещё не открыт')
+        basic = {'wallpaper':{'grid','plain','dots'},'banner':{'default'},'medal':{''}}
+        for cosmetic in ('wallpaper','banner','medal'):
+            choice = settings[cosmetic]
+            if choice not in basic[cosmetic] and f'{cosmetic}:{choice}' not in owned:
+                abort(403,'Это оформление ещё не открыто')
     else:
         settings = clean_settings(current)
     g.db.execute('update profiles set about=?,interests=?,contact=?,public=?,settings=? where id=?',
@@ -325,8 +378,13 @@ def achievement():
     data = upload.read(5*1024**2+1)
     if len(data)>5*1024**2:
         abort(422,'Файл должен быть до 5 МБ')
-    key = g.db.execute('insert into achievements(student,kind,title,description,filename,data,created) values(?,?,?,?,?,?,?)',
-        (g.uid,kind,title,description,Path(upload.filename).name,data,now().isoformat())).lastrowid
+    item_id = int(request.form.get('item') or 0) or None
+    if item_id:
+        item = get_item(item_id)
+        if kind!='hackathon_win' or item['kind']!='Хакатон':
+            abort(422,'Достижение можно связать только с хакатоном')
+    key = g.db.execute('insert into achievements(student,item,kind,title,description,filename,data,created) values(?,?,?,?,?,?,?,?)',
+        (g.uid,item_id,kind,title,description,Path(upload.filename).name,data,now().isoformat())).lastrowid
     return jsonify(ok=True,id=key)
 
 
@@ -336,6 +394,21 @@ def achievement_file(key):
     if not row:
         abort(404)
     return send_file(io.BytesIO(row['data']),download_name=row['filename'],as_attachment=True,mimetype='application/octet-stream')
+
+
+@app.get('/api/reward-image/<int:key>')
+def reward_image(key):
+    row = g.db.execute("""select a.filename,a.data,i.photo from achievements a left join items i on i.id=a.item
+        where a.id=? and a.status='approved' and (a.student=? or ?)""",(key,g.uid,g.admin)).fetchone()
+    if not row:
+        abort(404)
+    data = row['photo']
+    if not data and Path(row['filename']).suffix.lower() in ('.png','.jpg','.jpeg'):
+        data = row['data']
+    if not data:
+        abort(404)
+    mimetype = 'image/png' if data.startswith(b'\x89PNG') else 'image/jpeg'
+    return send_file(io.BytesIO(data),mimetype=mimetype)
 
 
 @app.post('/api/admin/review-achievement/<int:key>')
@@ -351,10 +424,18 @@ def review_achievement(key):
         winner = row['kind']=='hackathon_win'
         g.db.execute('update profiles set xp=xp+? where id=?',(100 if winner else 50,row['student']))
         rewards = ['badge:achievement']
+        types = achievement_reward_types(g.db,row['item']) if winner else ()
         if winner:
             rewards += ['badge:hackathon-winner','wallpaper:champion','banner:hackathon-gold']
+            rewards += [f'{kind}:achievement:{key}' for kind in types]
         for reward in rewards:
             g.db.execute('insert or ignore into rewards values(?,?)',(row['student'],reward))
+        if winner and 'medal' in types:
+            current = g.db.execute('select settings from profiles where id=?',(row['student'],)).fetchone()[0]
+            settings = clean_settings(current)
+            if not settings['medal']:
+                settings['medal'] = f'achievement:{key}'
+                g.db.execute('update profiles set settings=? where id=?',(json.dumps(settings),row['student']))
     return jsonify(ok=True)
 
 
@@ -507,13 +588,22 @@ def save_item():
     capacity = int(f.get('capacity') or 30)
     if kind!='Клуб' and capacity < max(1,g.db.execute('select count(*) from members where item=?',(key,)).fetchone()[0]):
         abort(409,'Вместимость меньше числа участников')
+    reward_text = f.get('reward_text','').strip() if kind=='Хакатон' else ''
+    reward_type = f.get('reward_type','medal') if kind=='Хакатон' else 'medal'
+    if len(reward_text)>200:
+        abort(422,'Подпись награды должна быть до 200 символов')
+    if reward_type not in ('medal','wallpaper','banner'):
+        abort(422,'Выбери один тип награды: медаль, обои или баннер')
     photo = old['photo'] if old else None
     if request.files.get('photo'):
         try:
             image = Image.open(request.files['photo'])
-            image.thumbnail((480,480))
+            image.thumbnail((1920,1920))
             buf = io.BytesIO()
-            image.convert('RGB').save(buf,'JPEG')
+            if image.mode in ('RGBA','LA') or 'transparency' in image.info:
+                image.convert('RGBA').save(buf,'PNG')
+            else:
+                image.convert('RGB').save(buf,'JPEG')
             photo = buf.getvalue()
         except Exception:
             abort(422,'Проверь изображение')
@@ -521,11 +611,11 @@ def save_item():
     if old and (start,values[2]) != (old['start'],old['place']):
         change = f"Было {old['start'].replace('T',' ')} · {old['place']}"
         g.db.execute('delete from codes where item=?',(key,))
-    cursor = g.db.execute("""insert into items(id,kind,title,body,place,start,capacity,updated,change,contact,photo)
-        values(?,?,?,?,?,?,?,?,?,?,?) on conflict(id) do update set title=excluded.title,body=excluded.body,
+    cursor = g.db.execute("""insert into items(id,kind,title,body,place,start,capacity,updated,change,contact,photo,reward_text,reward_type)
+        values(?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(id) do update set title=excluded.title,body=excluded.body,
         place=excluded.place,start=excluded.start,capacity=excluded.capacity,updated=excluded.updated,
-        change=excluded.change,contact=excluded.contact,photo=excluded.photo""",
-        (key or None,kind,*values,start,capacity,now().isoformat(),change,contact,photo))
+        change=excluded.change,contact=excluded.contact,photo=excluded.photo,reward_text=excluded.reward_text,reward_type=excluded.reward_type""",
+        (key or None,kind,*values,start,capacity,now().isoformat(),change,contact,photo,reward_text,reward_type))
     if kind=='Курс':
         key = key or cursor.lastrowid
         mode=f.get('format','')
@@ -556,7 +646,10 @@ def save_item():
 
 @app.get('/api/photo/<int:key>')
 def photo(key):
-    return send_file(io.BytesIO(get_item(key)['photo']),mimetype='image/jpeg')
+    data = get_item(key)['photo']
+    if not data:
+        abort(404)
+    return send_file(io.BytesIO(data),mimetype='image/png' if data.startswith(b'\x89PNG') else 'image/jpeg')
 
 
 @app.post('/api/admin/material/<int:key>')

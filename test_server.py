@@ -121,11 +121,14 @@ class Tests(unittest.TestCase):
         self.assertIn(5,[p['id'] for p in self.state()['people']])
         data.update(public='0',settings=json.dumps({'theme':'light','accent':'#112233','wallpaper':'champion'}))
         self.assertEqual(self.client.post('/api/profile',headers=self.student,data=data).status_code,403)
-        data['settings']=json.dumps({'theme':'light','accent':'#112233','wallpaper':'dots','navOrder':['profile','today'],'hidden':['Хакатон']})
+        data['settings']=json.dumps({'theme':'light','font':'pixel','accent':'#112233','wallpaper':'dots','navOrder':['profile','today'],'hidden':['Хакатон','profile']})
         self.assertEqual(self.client.post('/api/profile',headers=self.student,data=data).status_code,200)
         me=self.state()['me']
         self.assertEqual(me['settings']['theme'],'light')
+        self.assertEqual(me['settings']['font'],'pixel')
         self.assertEqual(me['settings']['navOrder'],['profile','today','events','opportunities'])
+        self.assertNotIn('profile',me['settings']['hidden'])
+        self.assertIn('Хакатон',me['settings']['hidden'])
         self.assertFalse(me['public'])
 
     def test_achievements_rewards_and_file_access(self):
@@ -143,6 +146,18 @@ class Tests(unittest.TestCase):
         self.assertIn('wallpaper:champion',state['rewards'])
         self.assertIn('banner:hackathon-gold',state['rewards'])
         self.assertEqual(self.client.post(f'/api/admin/review-achievement/{key}',headers=self.admin,data={'status':'approved'}).status_code,409)
+        db=s.connect()
+        db.execute("delete from rewards where student=? and reward like '%achievement:%'",(5,))
+        settings=self.state()['me']['settings']
+        settings['medal']=''
+        db.execute('update profiles set settings=? where id=?',(json.dumps(settings),5))
+        db.close()
+        s.setup()
+        restored=self.state()
+        self.assertIn(f'medal:achievement:{key}',restored['rewards'])
+        self.assertIn(f'wallpaper:achievement:{key}',restored['rewards'])
+        self.assertIn(f'banner:achievement:{key}',restored['rewards'])
+        self.assertEqual(restored['me']['settings']['medal'],f'achievement:{key}')
 
     def test_feedback_dispute_and_mentor_match(self):
         self.assertEqual(self.client.post('/api/feedback',headers=self.student,data={'kind':'idea','message':'Добавить фильтр'}).status_code,200)
@@ -164,6 +179,97 @@ class Tests(unittest.TestCase):
             self.assertEqual(self.client.post('/api/admin/qr/1',headers=self.admin).status_code,409)
         with patch.object(s,'now',return_value=start):
             self.assertEqual(self.client.post('/api/admin/qr/1',headers=self.admin).status_code,200)
+
+    def test_achievement_photo_is_reward_fallback(self):
+        image=io.BytesIO()
+        s.Image.new('RGB',(8,8),(20,40,60)).save(image,'JPEG')
+        image.seek(0)
+        response=self.client.post('/api/achievements',headers=self.student,data={
+            'kind':'hackathon_win','title':'Победа с фото','description':'Команда',
+            'file':(image,'winner.jpg')})
+        key=response.json['id']
+        self.client.post(f'/api/admin/review-achievement/{key}',headers=self.admin,data={'status':'approved'})
+        reward=self.client.get(f'/api/reward-image/{key}',headers=self.student)
+        self.assertEqual(reward.status_code,200)
+        self.assertEqual(reward.mimetype,'image/jpeg')
+        self.assertEqual(self.client.get(f'/api/reward-image/{key}',headers=self.headers(10)).status_code,404)
+
+    def test_custom_hackathon_rewards_and_privacy(self):
+        image=io.BytesIO()
+        s.Image.new('RGBA',(8,8),(163,152,255,128)).save(image,'PNG')
+        image.seek(0)
+        response=self.client.post('/api/admin/item',headers=self.admin,data={
+            'id':2,'kind':'Хакатон','title':'ITAM Hack','body':'Финал','place':'Точка кипения',
+            'start':(s.now()+s.timedelta(days=2)).strftime('%Y-%m-%dT18:00'),'capacity':30,
+            'reward_text':'Победитель ITAM Hack','reward_type':'wallpaper','photo':(image,'reward.png')})
+        self.assertEqual(response.status_code,200)
+        response=self.client.post('/api/achievements',headers=self.student,data={
+            'kind':'hackathon_win','item':2,'title':'Первое место','description':'Команда',
+            'file':(io.BytesIO(b'proof'),'proof.pdf')})
+        self.assertEqual(response.status_code,200)
+        key=response.json['id']
+        self.assertEqual(self.client.post(f'/api/admin/review-achievement/{key}',headers=self.admin,data={'status':'approved'}).status_code,200)
+        state=self.state()
+        self.assertIn(f'wallpaper:achievement:{key}',state['rewards'])
+        self.assertNotIn(f'medal:achievement:{key}',state['rewards'])
+        self.assertNotIn(f'banner:achievement:{key}',state['rewards'])
+        self.assertEqual(state['me']['settings']['medal'],'')
+        self.assertEqual(self.client.get(f'/api/reward-image/{key}',headers=self.student).status_code,200)
+        self.assertTrue(self.client.get(f'/api/reward-image/{key}',headers=self.student).data.startswith(b'\x89PNG'))
+        self.assertEqual(self.client.get(f'/api/reward-image/{key}',headers=self.headers(10)).status_code,404)
+        settings=dict(state['me']['settings'],wallpaper=f'achievement:{key}')
+        data={'about':'','interests':'','settings':json.dumps(settings)}
+        self.assertEqual(self.client.post('/api/profile',headers=self.student,data=data).status_code,200)
+        self.assertEqual(self.client.post('/api/profile',headers=self.headers(10),data=data).status_code,403)
+
+    def test_organizer_selects_single_reward_type(self):
+        for reward_type in ('medal','wallpaper','banner'):
+            with self.subTest(reward_type=reward_type):
+                response=self.client.post('/api/admin/item',headers=self.admin,data={
+                    'id':2,'kind':'Хакатон','title':'ITAM Hack','body':'Финал','place':'Точка кипения',
+                    'start':(s.now()+s.timedelta(days=2)).strftime('%Y-%m-%dT18:00'),'capacity':30,
+                    'reward_type':reward_type})
+                self.assertEqual(response.status_code,200)
+                response=self.client.post('/api/achievements',headers=self.student,data={
+                    'kind':'hackathon_win','item':2,'title':'Награда '+reward_type,'description':'Команда',
+                    'file':(io.BytesIO(b'proof'),'proof.pdf')})
+                key=response.json['id']
+                self.client.post(f'/api/admin/review-achievement/{key}',headers=self.admin,data={'status':'approved'})
+                rewards=self.state()['rewards']
+                for kind in ('medal','wallpaper','banner'):
+                    token=f'{kind}:achievement:{key}'
+                    self.assertEqual(token in rewards,kind==reward_type)
+
+    def test_anonymous_question_and_contact(self):
+        self.client.post('/api/feedback',headers=self.student,data={
+            'kind':'question','item':1,'anonymous':'1','message':'Нужен ли ноутбук?'})
+        admin=self.client.get('/api/state',headers=self.admin).json
+        self.assertEqual(admin['feedback'][0]['name'],'Анонимный участник')
+        self.assertEqual(admin['feedback'][0]['item_title'],'Алгоритмы с нуля')
+        response=self.client.post('/api/profile',headers=self.student,data={
+            'about':'Backend','interests':'Python','contact':'@student_test','public':'1'})
+        self.assertEqual(response.status_code,200)
+        person=next(p for p in self.state()['people'] if p['id']==5)
+        self.assertEqual(person['contact'],'student_test')
+
+
+class MigrationTests(unittest.TestCase):
+    def test_old_database_gets_new_columns(self):
+        with tempfile.TemporaryDirectory() as folder, patch.multiple(s,DB=Path(folder)/'old.sqlite',DEMO=False):
+            db=s.connect()
+            db.executescript("""
+                create table items(id integer primary key,kind text,title text,body text,place text,start text,capacity integer,updated text,change text default '',contact text,photo blob);
+                create table profiles(id integer primary key,about text default '',interests text default '',public integer default 0,settings text default '{}',xp integer default 0);
+                create table achievements(id integer primary key,student integer,kind text,title text,description text,status text default 'pending',filename text,data blob,created text,reviewed text);
+                create table feedback(id integer primary key,student integer,kind text,message text,created text);
+            """)
+            db.close()
+            s.setup()
+            db=s.connect()
+            for table,columns in {'items':{'reward_text','reward_type'},'profiles':{'contact'},'achievements':{'item','anonymous'},'feedback':{'item','anonymous'}}.items():
+                self.assertTrue(columns.issubset({row[1] for row in db.execute(f'pragma table_info({table})')}))
+            db.close()
+
 
 class NewsTests(unittest.TestCase):
     def test_refresh_delay_survives_restart(self):

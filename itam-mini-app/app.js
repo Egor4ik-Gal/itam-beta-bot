@@ -37,13 +37,14 @@ const subnavigation = [
   ["people", "Люди", "search"]
 ];
 
-const settings = () => state?.me?.settings || {navOrder:navigation.map(n=>n[0]),hidden:[],theme:"dark",accent:"#A398FF",wallpaper:"grid",banner:"default",medal:""};
+const settings = () => state?.me?.settings || {navOrder:navigation.map(n=>n[0]),hidden:[],theme:"dark",font:"standard",accent:"#A398FF",wallpaper:"grid",banner:"default",medal:""};
 const visibleNavigation = () => settings().navOrder.map(id=>navigation.find(n=>n[0]===id)).filter(n=>n&&!settings().hidden.includes(n[0]));
 const visibleSubnavigation = () => subnavigation.filter(n=>!settings().hidden.includes(n[0]));
 const allowedItem = i => !settings().hidden.includes(i.kind) && !(i.kind==="Ментор"&&settings().hidden.includes("mentors"));
 function applySettings(){
   const s=settings();
   document.documentElement.dataset.theme=s.theme;
+  document.documentElement.dataset.font=s.font||"standard";
   document.documentElement.dataset.wallpaper=s.wallpaper;
   document.documentElement.style.setProperty("--purple",s.accent);
   document.querySelector('meta[name="theme-color"]').content=s.theme==="light"?"#f6f6f8":"#101011";
@@ -184,7 +185,7 @@ function today(){
     }else if(i.start.startsWith(selected)) rows.push([i.start.slice(11),i.title,i.place,i]);
   }
   for(const [s,t] of me.calendar) if(s.startsWith(selected)) rows.push([s.slice(11)||"День",t,"Moodle"]);
-  const mentors=items.filter(i=>i.kind==="Ментор");
+  const mentors=items.filter(i=>i.kind==="Ментор"&&allowedItem(i));
   const future=[];
   for(const i of mine){
     if(!i.lessons.length){
@@ -672,7 +673,7 @@ async function mentorSearch(){
 function customize(){
   const s=settings();
   const moduleLabels={today:"Сегодня",events:"Афиша",opportunities:"Возможности",profile:"Профиль",mentors:"Менторы",people:"Люди","Курс":"Курсы","Хакатон":"Хакатоны","Встреча":"Встречи"};
-  const rows=s.navOrder.map((id,n)=>'<div class="custom-row"><strong>'+moduleLabels[id]+'</strong><span>'+btn("move:"+id,"←")+btn("move-back:"+id,"→")+btn("hide:"+id,s.hidden.includes(id)?"Показать":"Скрыть")+'</span></div>').join("");
+  const rows=s.navOrder.map((id,n)=>'<div class="custom-row"><strong>'+moduleLabels[id]+'</strong><span>'+btn("move:"+id,"←")+btn("move-back:"+id,"→")+(id==="profile"?'<button class="soft" disabled title="Профиль нужен для доступа к настройкам">Закреплён</button>':btn("hide:"+id,s.hidden.includes(id)?"Показать":"Скрыть"))+'</span></div>').join("");
   const extras=["mentors","people","Курс","Хакатон","Встреча"].map(id=>'<div class="custom-row"><strong>'+moduleLabels[id]+'</strong>'+btn("hide:"+id,s.hidden.includes(id)?"Показать":"Скрыть")+'</div>').join("");
   const option=(name,value,label,selected,locked=false)=>'<option value="'+esc(value)+'" '+(selected===value?"selected":"")+(locked?' disabled':'')+'>'+esc(label)+(locked?' · заблокировано':'')+'</option>';
   const wins=state.achievements.filter(a=>a.student===state.me.id&&a.kind==="hackathon_win"&&a.status==="approved");
@@ -680,6 +681,7 @@ function customize(){
   modal("Персонализация",note("Настройки сохраняются в профиле и применяются сразу. Нельзя скрыть все основные разделы.")+
     form("profile",'<input type="hidden" name="about" value="'+esc(state.me.about)+'"><input type="hidden" name="interests" value="'+esc(state.me.interests)+'"><input type="hidden" name="contact" value="'+esc(state.me.contact||"")+'"><input type="hidden" name="public" value="'+(state.me.public?"1":"0")+'"><input type="hidden" name="settings" id="settings-json">'+
       '<label>Тема<select name="theme"><option value="dark" '+(s.theme==="dark"?"selected":"")+'>Тёмная</option><option value="light" '+(s.theme==="light"?"selected":"")+'>Светлая</option></select></label>'+
+      '<label>Стиль интерфейса<select name="font"><option value="standard" '+((s.font||"standard")==="standard"?"selected":"")+'>Минимализм</option><option value="pixel" '+(s.font==="pixel"?"selected":"")+'>Пиксельная игра</option></select></label>'+
       '<label>Акцентный цвет<input type="color" name="accent" value="'+esc(s.accent)+'"></label>'+
       '<label>Обои<select name="wallpaper">'+option("wallpaper","grid","Сетка",s.wallpaper)+option("wallpaper","plain","Однотонные",s.wallpaper)+option("wallpaper","dots","Точки",s.wallpaper)+option("wallpaper","champion","Победное свечение",s.wallpaper,!state.rewards.includes("wallpaper:champion"))+earned("wallpaper",s.wallpaper)+'</select></label>'+
       '<label>Баннер профиля<select name="banner">'+option("banner","default","Минималистичный",s.banner)+option("banner","hackathon-gold","Золото хакатона",s.banner,!state.rewards.includes("banner:hackathon-gold"))+earned("banner",s.banner)+'</select></label>'+
@@ -688,13 +690,14 @@ function customize(){
 }
 async function updateSettings(next){
   const currentForm=dialogContent.querySelector('form[data-api="profile"]');
-  for(const field of ["theme","accent","wallpaper","banner","medal"]){
+  for(const field of ["theme","font","accent","wallpaper","banner","medal"]){
     if(currentForm?.elements[field])next[field]=currentForm.elements[field].value;
   }
+  next.hidden=next.hidden.filter(id=>id!=="profile");
   const body=new FormData();
   for(const field of ["about","interests","contact"])body.set(field,state.me[field]);
   body.set("public",state.me.public?"1":"0");body.set("settings",JSON.stringify(next));
-  await api("profile",body);state.me.settings=next;applySettings();customize();
+  await api("profile",body);state.me.settings=next;applySettings();render();customize();
 }
 function admin(){
   const requests=state.achievements.filter(a=>a.status==="pending").map(a=>'<article class="application card"><strong>'+esc(a.title)+'</strong><p>'+esc(a.name)+' · '+esc(a.description)+'</p>'+btn("achievement-file:"+a.id,"Файл")+btn("review-achievement:"+a.id,"Одобрить","primary")+btn("reject-achievement:"+a.id,"Отклонить")+'</article>').join("");
@@ -840,7 +843,7 @@ document.addEventListener("submit",async e=>{
   try{
     if(f.querySelector("#settings-json")){
       const next=structuredClone(settings());
-      for(const key of ["theme","accent","wallpaper","banner","medal"])next[key]=f.elements[key].value;
+      for(const key of ["theme","font","accent","wallpaper","banner","medal"])next[key]=f.elements[key].value;
       f.elements.settings.value=JSON.stringify(next);
     }
     await save(f.dataset.api,new FormData(f),f.dataset.api==="check"?"Посещение отмечено":"Сохранено");

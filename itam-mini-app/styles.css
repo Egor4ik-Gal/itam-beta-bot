@@ -1,3 +1,10 @@
+@font-face {
+  font-family: "Press Start 2P";
+  src: url("assets/fonts/PressStart2P-Regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
 :root {
   color-scheme: dark;
   font-family: "Segoe UI", Arial, sans-serif;
@@ -356,3 +363,40 @@ time{color:var(--purple)}
 .activity-legend>span:last-child{display:flex;align-items:center;gap:4px;white-space:nowrap}
 .activity-legend .activity-day{display:inline-block;width:9px;height:9px}
 @media(max-width:380px){.activity-board{padding:14px}.activity-legend{align-items:flex-start;flex-direction:column}.activity-stats span{padding:7px;font-size:10px}}
+
+/* Необязательная ретро-тема. */
+:root[data-font="pixel"]{font-family:"Press Start 2P",monospace;font-synthesis:none}
+:root[data-font="pixel"] :is(button,input,textarea,select){font:inherit}
+:root[data-font="pixel"] :is(h1,h2,h3,.brand){letter-spacing:-.035em}
+:root[data-font="pixel"] h1{line-height:1.25}
+:root[data-font="pixel"] h2{font-size:17px;line-height:1.4}
+:root[data-font="pixel"] h3{font-size:13px;line-height:1.45}
+:root[data-font="pixel"] .brand{font-size:30px;font-weight:400}
+:root[data-font="pixel"] :is(.card,.application,.profile-banner,.activity-tooltip,dialog){border-width:2px;border-radius:4px;box-shadow:3px 3px 0 #0004}
+:root[data-font="pixel"] :is(button,.primary,.soft,.icon-button,input,textarea,select,#navigation,#navigation button){border-radius:3px}
+:root[data-font="pixel"] :is(.activity-day,.activity-stats span){border-radius:0}
+:root[data-font="pixel"] :is(.eyebrow,.tag,.badge){letter-spacing:.035em}
+:root[data-font="pixel"] :is(.description,.hint,.tile,.portrait,.agenda button,.body,dialog label,.feature p){font-size:11px;line-height:1.65}
+:root[data-font="pixel"] :is(.soft,dialog .primary,.chosen,.primary,.secondary){font-size:10px}
+:root[data-font="pixel"] :is(.action strong,.profile-option strong,.today strong,.tile strong){font-size:13px;line-height:1.45}
+:root[data-font="pixel"] :is(.action small,.profile-option small,.section-note,.results-count){font-size:10px;line-height:1.55}
+:root[data-font="pixel"] :is(dialog input,dialog select,dialog textarea,.events input){font-size:12px}
+:root[data-font="pixel"] .today-heading h1{font-size:clamp(16px,4.6vw,18px);letter-spacing:-.035em}
+:root[data-font="pixel"] .today-heading .soft{max-width:100px;padding-inline:5px;font-size:8px;line-height:1.4;text-align:center;white-space:normal}
+:root[data-font="pixel"] .profile-header h1{font-size:20px;line-height:1.35}
+:root[data-font="pixel"] .feature h2{font-size:18px}
+:root[data-font="pixel"] .agenda button{gap:10px}
+:root[data-font="pixel"] .agenda button>span{min-width:0}
+:root[data-font="pixel"] time{flex:none;font-size:12px;white-space:nowrap}
+:root[data-font="pixel"] .week button:nth-child(2){font-size:11px;line-height:1.45}
+:root[data-font="pixel"] .days button{font-size:10px}
+:root[data-font="pixel"] .activity-stats span{font-size:9px}
+:root[data-font="pixel"] .activity-stats strong{font-size:14px;font-weight:400}
+:root[data-font="pixel"] .activity-tooltip{font-size:9px}
+:root[data-font="pixel"] .reward{font-size:9px;line-height:1.45}
+:root[data-font="pixel"] .custom-row{align-items:flex-start;flex-direction:column}
+:root[data-font="pixel"] .custom-row>span{width:100%;flex-wrap:wrap}
+:root[data-font="pixel"] .custom-row .soft{white-space:nowrap}
+:root[data-font="pixel"] .feedback-types button{min-width:0;padding-inline:5px;font-size:9px;line-height:1.5}
+:root[data-theme="light"][data-font="pixel"] :is(.card,.application,.profile-banner,dialog){box-shadow:3px 3px 0 #0002}
+@media(max-width:380px){:root[data-font="pixel"] .today-heading h1{font-size:15px}:root[data-font="pixel"] .today-heading .soft{max-width:90px;padding-inline:3px;font-size:7px}:root[data-font="pixel"] .profile-header h1{font-size:17px}}
