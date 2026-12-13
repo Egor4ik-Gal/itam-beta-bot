@@ -352,7 +352,7 @@ function activityBoard(items){
     const day=dateAt(start,n),count=byDay[day]||0,future=day>state.today;
     const dateLabel=new Date(day+"T12:00").toLocaleDateString("ru",{day:"numeric",month:"long"});
     const label=dateLabel+(future?": день ещё не наступил":": "+countLabel(count,["посещение","посещения","посещений"]));
-    cells.push(`<span class="activity-day level-${future?0:Math.min(4,count)}${future?" is-future":""}" title="${label}" aria-label="${label}"></span>`);
+    cells.push(`<span class="activity-day level-${future?0:Math.min(4,count)}${future?" is-future":""}" data-label="${label}" aria-label="${label}"></span>`);
   }
   const activeDays=Object.keys(byDay).filter(day=>day>=start&&day<=state.today).length;
   const total=Object.values(totals).reduce((a,b)=>a+b,0);
@@ -807,7 +807,28 @@ async function act(action){
   }
   render();
 }
+const activityTooltip=document.createElement("div");
+activityTooltip.className="activity-tooltip";
+activityTooltip.setAttribute("role","tooltip");
+activityTooltip.hidden=true;
+document.body.append(activityTooltip);
+function hideActivityTooltip(){activityTooltip.hidden=true;}
+document.addEventListener("pointerover",e=>{
+  const day=e.target.closest(".activity-grid .activity-day");
+  if(!day)return;
+  activityTooltip.textContent=day.dataset.label;
+  activityTooltip.hidden=false;
+  const box=day.getBoundingClientRect(),tip=activityTooltip.getBoundingClientRect();
+  const left=Math.max(8,Math.min(window.innerWidth-tip.width-8,box.left+box.width/2-tip.width/2));
+  const above=box.top-tip.height-10;
+  activityTooltip.style.left=left+"px";
+  activityTooltip.style.top=(above>=8?above:box.bottom+10)+"px";
+});
+document.addEventListener("pointerout",e=>{if(e.target.closest(".activity-grid .activity-day"))hideActivityTooltip();});
+document.addEventListener("pointercancel",hideActivityTooltip);
+document.addEventListener("scroll",hideActivityTooltip,true);
 document.addEventListener("click",e=>{
+  hideActivityTooltip();
   const b=e.target.closest("[data-do]");
   if(b)act(b.dataset.do).catch(error);
 });

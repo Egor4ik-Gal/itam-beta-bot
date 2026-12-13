@@ -349,6 +349,9 @@ time{color:var(--purple)}
 .activity-day.level-3{background:color-mix(in srgb,var(--purple) 78%,var(--panel))}
 .activity-day.level-4{background:var(--purple)}
 .activity-day.is-future{opacity:.3}
+.activity-grid .activity-day:hover{outline:2px solid color-mix(in srgb,var(--purple) 70%,white);outline-offset:1px}
+.activity-tooltip{position:fixed;z-index:1000;max-width:calc(100vw - 16px);padding:7px 10px;border:1px solid color-mix(in srgb,var(--purple) 45%,var(--line));border-radius:8px;background:var(--panel);box-shadow:0 5px 20px #0006;color:var(--text);font-size:12px;line-height:1.35;pointer-events:none;white-space:nowrap}
+.activity-tooltip[hidden]{display:none}
 .activity-legend{display:flex;align-items:center;justify-content:space-between;gap:10px;color:var(--muted);font-size:10px;line-height:1.4}
 .activity-legend>span:last-child{display:flex;align-items:center;gap:4px;white-space:nowrap}
 .activity-legend .activity-day{display:inline-block;width:9px;height:9px}
