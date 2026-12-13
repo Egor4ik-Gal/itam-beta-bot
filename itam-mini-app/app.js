@@ -37,7 +37,7 @@ const subnavigation = [
   ["people", "Люди", "search"]
 ];
 
-const settings = () => state?.me?.settings || {navOrder:navigation.map(n=>n[0]),hidden:[],theme:"dark",accent:"#A398FF",wallpaper:"grid",banner:"default"};
+const settings = () => state?.me?.settings || {navOrder:navigation.map(n=>n[0]),hidden:[],theme:"dark",accent:"#A398FF",wallpaper:"grid",banner:"default",medal:""};
 const visibleNavigation = () => settings().navOrder.map(id=>navigation.find(n=>n[0]===id)).filter(n=>n&&!settings().hidden.includes(n[0]));
 const visibleSubnavigation = () => subnavigation.filter(n=>!settings().hidden.includes(n[0]));
 const allowedItem = i => !settings().hidden.includes(i.kind) && !(i.kind==="Ментор"&&settings().hidden.includes("mentors"));
@@ -47,6 +47,7 @@ function applySettings(){
   document.documentElement.dataset.wallpaper=s.wallpaper;
   document.documentElement.style.setProperty("--purple",s.accent);
   document.querySelector('meta[name="theme-color"]').content=s.theme==="light"?"#f6f6f8":"#101011";
+  applyRewards();
 }
 
 const screen = document.querySelector("#screen");
@@ -104,6 +105,7 @@ async function load(){
   try{
     state=await api("state");
     selected ||= state.today;
+    if(settings().hidden.includes(category))category="Все";
     applySettings();
     render();
   }catch(e){screen.innerHTML=note(esc(e.message))+btn("reload","Повторить");}
@@ -124,6 +126,44 @@ function photos(root){
       img.src=url;
     }).catch(()=>img.remove());
   }
+}
+const rewardCache=new Map();
+const achievementId=value=>/^achievement:(\d+)$/.exec(value||"")?.[1];
+async function rewardURL(id){
+  if(!rewardCache.has(id))rewardCache.set(id,api("reward-image/"+id,null,true));
+  return rewardCache.get(id);
+}
+async function applyRewards(){
+  if(!state)return;
+  const s=settings(),root=document.documentElement,medal=document.getElementById("achievement-medal");
+  const owned=(type,value)=>state.rewards.includes(type+":"+value);
+  const medalId=owned("medal",s.medal)?achievementId(s.medal):null;
+  if(medal)medal.hidden=!medalId;
+  root.style.removeProperty("--reward-wallpaper");
+  root.style.removeProperty("--reward-banner");
+  if(medal&&medalId){
+    const achievement=state.achievements.find(a=>a.id===Number(medalId));
+    medal.alt="Награда: "+(achievement?.title||"Победа на хакатоне");
+    medal.src="/assets/victory-medal.svg";
+    try{medal.src=await rewardURL(medalId);}catch{}
+  }
+  const wallpaperId=owned("wallpaper",s.wallpaper)?achievementId(s.wallpaper):null;
+  if(wallpaperId){
+    try{root.style.setProperty("--reward-wallpaper",`url("${await rewardURL(wallpaperId)}")`);}catch{}
+  }
+  const bannerId=owned("banner",s.banner)?achievementId(s.banner):null;
+  if(bannerId){
+    try{root.style.setProperty("--reward-banner",`url("${await rewardURL(bannerId)}")`);}catch{}
+  }
+}
+const CLUB_COVERS={hack_misis:"hack",designatmisisnow:"design",misisctf:"ctf",robolabmisis:"robolab",aiknowledgeclub:"ai","ACM MISIS":"acm","GameDev MISIS":"gamedev"};
+function clubCover(i){
+  const local=CLUB_COVERS[i.contact]||CLUB_COVERS[i.title];
+  const image=local?`<img src="/assets/clubs/${local}.jpg" alt="" loading="lazy">`:i.photo?`<img data-photo="${i.id}" alt="">`:icon(Object.hasOwn(icons,i.contact)?i.contact:"users");
+  return `<span class="club-cover">${image}</span>`;
+}
+function clubCards(items){
+  return '<div class="club-grid">'+items.map(i=>btn("view:"+i.id,clubCover(i)+`<strong>${esc(i.title)}</strong><small>${esc(i.place)}</small>`,"club-album")).join("")+'</div>';
 }
 function today(){
   const {today,me,items}=state;
@@ -163,9 +203,11 @@ function today(){
   }
   const upcoming=future.sort((a,b)=>a.start.localeCompare(b.start))[0];
   const changes=mine.filter(i=>i.change&&!finished(i));
-  return `<div class="row"><h1>${selected===today?"Сегодня":fmt(selected)}</h1>${btn("schedule",esc(me.custom?"Моё расписание":me.grp||"Выбрать группу")+" ⌄")}</div>
+  const hasMedal=state.rewards.includes("medal:"+settings().medal);
+  return `<div class="row today-heading${hasMedal?" has-reward":""}"><h1>${selected===today?"Сегодня":fmt(selected)}</h1><img id="achievement-medal" class="achievement-medal" alt="" hidden>${btn("schedule",esc(me.custom?"Моё расписание":me.grp||"Выбрать группу")+" ⌄")}</div>
+  <div class="schedule-panel${hasMedal?" has-reward":""}">
   <div class="row week">${btn("prev","‹")}${btn("today",fmt(monday)+" — "+fmt(dateAt(monday,6))+" · "+week)}${btn("next","›")}</div>
-  <div class="days">${days.map((d,n)=>{let s=dateAt(monday,n);return btn("date:"+s,d+"<strong>"+Number(s.slice(-2))+"</strong>",s===selected?"chosen":"")}).join("")}</div>
+  <div class="days">${days.map((d,n)=>{let s=dateAt(monday,n);return btn("date:"+s,d+"<strong>"+Number(s.slice(-2))+"</strong>",s===selected?"chosen":"")}).join("")}</div></div>
   <div class="agenda">${rows.sort(([a],[b])=>a.localeCompare(b)).map(([a,t,p,i])=>`<button ${i?'data-do="view:'+i.id+'"':"disabled"}><time>${a}</time><span><strong>${esc(t)}</strong>${esc(p)}${i?" · ITAM":""}</span></button>`).join("")||note(state.lessons.length?"На этот день занятий нет":"Выбери группу или загрузи своё расписание. Записи ITAM появятся здесь автоматически.")}</div>
   ${changes.length?"<h2>Что изменилось</h2>"+cards(changes):""}
   ${upcoming?"<h2>Дальше в планах</h2>"+card(upcoming):""}
@@ -239,7 +281,7 @@ function catalog(){
   return `<h1>Афиша</h1><div class="feed-switch">
   ${btn("section:news","Новости",news&&!following?"chosen":"soft")}${btn("section:following","Подписки",news&&following?"chosen":"soft")}${btn("section:events","Мероприятия",news?"soft":"chosen")}</div>
   <input id="query" placeholder="Поиск по теме или названию" value="${esc(query)}">
-  ${news?"":'<div class="filters">'+["Все","Курс","Хакатон","Встреча"].map(k=>btn("filter:"+k,k,category===k?"chosen":"soft")).join("")+"</div>"}
+  ${news?"":'<div class="filters">'+["Все","Курс","Хакатон","Встреча"].filter(k=>k==="Все"||!settings().hidden.includes(k)).map(k=>btn("filter:"+k,k,category===k?"chosen":"soft")).join("")+"</div>"}
   <div id="list">${results()}</div>`;
 }
 function intro(label, title, description) {
@@ -287,8 +329,37 @@ function clubShelf(){
   const joined=clubs().filter(i=>i.joined);
   if(!joined.length)return '<section class="enrolled">'+action("Мои клубы","Выбрать клубы и подписаться на новости","users","","clubs")+'</section>';
   return '<section class="enrolled"><h2>Мои клубы</h2><div class="course-list club-shelf">'+
-    joined.map(i=>btn("view:"+i.id,`<span class="club-cover">${i.photo?'<img alt="" data-photo="'+i.id+'">':icon(Object.hasOwn(icons,i.contact)?i.contact:"users")}</span><strong>${esc(i.title)}</strong>`,"club-album")).join("")+
+    joined.map(i=>btn("view:"+i.id,clubCover(i)+`<strong>${esc(i.title)}</strong>`,"club-album")).join("")+
     btn("clubs",'<span class="club-cover">'+icon("plus")+'</span><strong>Найти клуб</strong>',"club-album")+'</div></section>';
+}
+function activityBoard(items){
+  const tracked=items.filter(i=>["Курс","Хакатон","Встреча"].includes(i.kind));
+  const byDay={};
+  const totals={"Курс":0,"Хакатон":0,"Встреча":0};
+  for(const item of tracked){
+    totals[item.kind]+=item.visits.length;
+    for(const day of item.visits)byDay[day]=(byDay[day]||0)+1;
+  }
+  const end=dateAt(state.today,6-weekday(state.today)),start=dateAt(end,-364);
+  const cells=[],monthLabels=[];
+  let previousMonth="";
+  for(let week=0;week<53;week++){
+    const day=dateAt(start,week*7),month=day.slice(0,7);
+    monthLabels.push(month!==previousMonth?new Date(day+"T12:00").toLocaleDateString("ru",{month:"short"}):"");
+    previousMonth=month;
+  }
+  for(let n=0;n<371;n++){
+    const day=dateAt(start,n),count=byDay[day]||0,future=day>state.today;
+    const dateLabel=new Date(day+"T12:00").toLocaleDateString("ru",{day:"numeric",month:"long"});
+    const label=dateLabel+(future?": день ещё не наступил":": "+countLabel(count,["посещение","посещения","посещений"]));
+    cells.push(`<span class="activity-day level-${future?0:Math.min(4,count)}${future?" is-future":""}" title="${label}" aria-label="${label}"></span>`);
+  }
+  const activeDays=Object.keys(byDay).filter(day=>day>=start&&day<=state.today).length;
+  const total=Object.values(totals).reduce((a,b)=>a+b,0);
+  return `<section class="activity-board card"><div class="activity-heading"><div><h2>Активность</h2><p>${countLabel(total,["посещение","посещения","посещений"])} · ${countLabel(activeDays,["активный день","активных дня","активных дней"])} за год</p></div>${icon("calendar")}</div>
+    <div class="activity-stats">${[["Курс","Курсы"],["Хакатон","Хакатоны"],["Встреча","Мероприятия"]].map(([kind,label])=>`<span>${label}<strong>${totals[kind]}</strong></span>`).join("")}</div>
+    <div class="activity-scroll" tabindex="0" aria-label="Карта посещений за последний год"><div class="activity-months" aria-hidden="true">${monthLabels.map(label=>`<span>${label}</span>`).join("")}</div><div class="activity-grid">${cells.join("")}</div></div>
+    <div class="activity-legend"><span>Пн — Вс, последние 53 недели</span><span>Меньше ${[0,1,2,3,4].map(n=>`<i class="activity-day level-${n}"></i>`).join("")} Больше</span></div></section>`;
 }
 function profile() {
   const {me,items}=state;
@@ -300,9 +371,20 @@ function profile() {
     action("Персонализация","Порядок разделов, тема, цвет, обои и баннер","compass","","customize")+
     action("Сервисы","ITAM, МИСИС и Moodle","compass","","services")+
     (state.admin?action("Управление","Заявки, обращения, события и группы","users","","admin"):"");
-  const rewards=state.rewards.length?state.rewards.map(r=>'<span class="reward">'+esc(r.replaceAll(":"," · "))+'</span>').join(""):note("Первые награды появятся после подтверждения достижения.");
+  const rewardLabel=r=>{
+    if(r==="badge:achievement")return "Достижение подтверждено";
+    if(r==="badge:hackathon-winner")return "Победитель хакатона";
+    if(r==="wallpaper:champion")return "Победное свечение";
+    if(r==="banner:hackathon-gold")return "Золотой баннер";
+    const match=/^(medal|wallpaper|banner):achievement:(\d+)$/.exec(r);
+    if(match){const a=state.achievements.find(a=>a.id===Number(match[2]));return ({medal:"Медаль",wallpaper:"Обои",banner:"Баннер"}[match[1]])+" · "+(a?.title||"Хакатон");}
+    return r;
+  };
+  const rewards=state.rewards.length?state.rewards.map(r=>'<span class="reward">'+esc(rewardLabel(r))+'</span>').join(""):note("Первые награды появятся после подтверждения достижения.");
+  const bannerAchievement=state.achievements.find(a=>a.id===Number(achievementId(me.settings.banner)));
+  const bannerText=findItem(bannerAchievement?.item)?.reward_text||"";
   return '<div class="profile-banner '+esc(me.settings.banner)+'"><div class="profile-header"><div class="avatar" aria-hidden="true">'+esc(me.name[0])+'</div><div><p class="eyebrow">Профиль участника</p><h1>'+esc(me.name)+'</h1></div></div>'+
-    '<div class="level"><strong>Уровень '+me.level+'</strong><span>'+me.xp+' XP</span></div></div>'+
+    (bannerText?'<p class="reward-caption">'+esc(bannerText)+'</p>':"")+'<div class="level"><strong>Уровень '+me.level+'</strong><span>'+me.xp+' XP</span></div></div>'+activityBoard(items)+
     '<section class="rewards"><h2>Награды и открытые материалы</h2><div class="reward-list">'+rewards+'</div></section>'+clubShelf()+enrolled+
     '<section class="feature card"><div class="feature-top"><span class="tile-icon">'+icon("trophy")+'</span><div><h2>Достижения и перезачёт</h2><p>Подай победу на хакатоне, результат для перезачёта или другое достижение. После проверки начисляются XP и открываются награды.</p></div></div>'+
     '<div class="buttons">'+btn("achievement",icon("plus")+"Подать достижение","primary")+btn("applications","Мои заявки","secondary")+'</div></section>'+
@@ -357,10 +439,12 @@ function renderResults(){
     return;
   }
   const courses=found.filter(i=>i.kind==="Курс"&&!finished(i)&&["Все","Курсы"].includes(category));
-  const other=found.filter(i=>i.kind!=="Курс"&&i.kind!=="Ментор"&&
-    (category==="Все"||category===(i.kind==="Клуб"?"Клубы":"Возможности")));
-  results.innerHTML=(courses.length?'<h2 class="block-heading">Курсы и интенсивы</h2><p class="section-note">Занятия выбранных курсов появятся в расписании</p>'+courseList(courses):"")+
-    (other.length?'<h2 class="block-heading">Клубы и проекты</h2>'+list(other):"")||empty;
+  const clubItems=found.filter(i=>i.kind==="Клуб"&&["Все","Клубы"].includes(category));
+  const other=found.filter(i=>!["Курс","Ментор","Клуб"].includes(i.kind)&&["Все","Возможности"].includes(category));
+  results.innerHTML=((courses.length?'<h2 class="block-heading">Курсы и интенсивы</h2><p class="section-note">Занятия выбранных курсов появятся в расписании</p>'+courseList(courses):"")+
+    (clubItems.length?'<h2 class="block-heading">Клубы и проекты</h2>'+clubCards(clubItems):"")+
+    (other.length?'<h2 class="block-heading">Мероприятия</h2>'+list(other):""))||empty;
+  photos(results);
 }
 function visits(courses){
   const rows=state.items.filter(i=>(i.kind==="Курс")===courses)
@@ -408,7 +492,7 @@ screen.addEventListener("input", event => {
 screen.addEventListener("change", async event => {
   if (event.target.id !== "public-profile") return;
   const body=new FormData();
-  body.set("about",state.me.about);body.set("interests",state.me.interests);body.set("contact",state.me.contact||"");body.set("contact",state.me.contact||"");
+  body.set("about",state.me.about);body.set("interests",state.me.interests);body.set("contact",state.me.contact||"");
   body.set("public",event.target.checked?"1":"0");
   try{await api("profile",body);state.me.public=event.target.checked;toast("Публичность профиля сохранена");}
   catch(e){event.target.checked=!event.target.checked;error(e);}
@@ -434,7 +518,11 @@ function render(){
   const views={today,events:catalog,opportunities:opportunitiesScreen,mentors:mentorsScreen,people:peopleScreen,profile};
   screen.className=current;
   screen.innerHTML=views[current]();
-  if(current==="profile")photos(screen);
+  if(current==="profile"){
+    photos(screen);
+    const activity=screen.querySelector(".activity-scroll");
+    if(activity)activity.scrollLeft=activity.scrollWidth;
+  }
   if(current==="events"&&section==="news")loadFeed();
   if(nested){
     screen.querySelector("#query").value=query;
@@ -462,6 +550,7 @@ function render(){
     photos(wave);
     if(location.hash==="#today-mentors")wave.scrollIntoView({block:"center"});
   }
+  applyRewards();
 }
 
 
@@ -475,8 +564,9 @@ function schedule(){
 }
 async function clubPage(i){
   const programs=state.items.filter(c=>c.club===i.id&&!finished(c));
+  const local=CLUB_COVERS[i.contact]||CLUB_COVERS[i.title];
   const adminTools=state.admin?'<h2>Управление</h2>'+btn("edit:"+i.id,"Изменить карточку")+note("Подписчики · "+i.taken)+i.people.map(p=>note(esc(p.name))).join(""):"";
-  modal(i.title,`${i.photo?'<img class="hero" data-photo="'+i.id+'">':""}
+  modal(i.title,`${local?'<img class="hero" src="/assets/clubs/'+local+'.jpg" alt="">':i.photo?'<img class="hero" data-photo="'+i.id+'" alt="">':""}
     <p class="body">${esc(i.body)}</p>
     ${i.contact?'<a href="https://t.me/'+esc(i.contact)+'" target="_blank" rel="noopener noreferrer">@'+esc(i.contact)+' ↗</a>':""}
     ${btn("follow:"+i.id,i.joined?"Отписаться":"Подписаться",i.joined?"soft":"primary")}
@@ -499,8 +589,7 @@ function detail(i){
     ${i.contact?`<a class="primary" href="https://t.me/${esc(i.contact)}">Написать в Telegram ↗</a>`:""}
     ${mentor?"":finished(i)?note("Курс завершён. Запись закрыта."):note("Записались "+i.taken+" из "+i.capacity)+
       (i.joined?btn("cancel:"+i.id,"Отменить запись"):i.taken<i.capacity?btn("join:"+i.id,"Записаться","primary"):note("Места закончились"))}
-    ${i.materials.length?"<h2>Материалы</h2>"+i.materials.map(f=>btn("file:"+f.id,esc(f.title)+" · "+fmt(f.opens)+" ↓")).join(""):""}<h2>Вопрос организатору</h2>${form("feedback",`<input type="hidden" name="kind" value="question"><input type="hidden" name="item" value="${i.id}"><label>Твой вопрос<textarea name="message" minlength="3" maxlength="2000" required placeholder="Спроси о курсе или встрече"></textarea></label><label class="anon-check"><input type="checkbox" name="anonymous" value="1" checked> Анонимно</label>`,"Отправить вопрос")}
-    <h2>Вопрос организатору</h2>${form("feedback",`<input type="hidden" name="kind" value="question"><input type="hidden" name="item" value="${i.id}"><label>Твой вопрос<textarea name="message" minlength="3" maxlength="2000" required placeholder="Спроси о курсе или встрече"></textarea></label><label class="anon-check"><input type="checkbox" name="anonymous" value="1" checked> Анонимно</label>`,"Отправить вопрос")}${state.admin?'<h2>Управление</h2>'+btn("edit:"+i.id,"Изменить карточку")+(mentor?"":btn("qr:"+i.id,"Открыть QR на 5 минут")+note("Участники и даты посещений")+i.people.map(p=>note(esc(p.name)+" · "+p.id+" · "+esc(p.days||"нет отметок"))).join("")+
+    ${i.materials.length?"<h2>Материалы</h2>"+i.materials.map(f=>btn("file:"+f.id,esc(f.title)+" · "+fmt(f.opens)+" ↓")).join(""):""}<h2>Вопрос организатору</h2>${form("feedback",`<input type="hidden" name="kind" value="question"><input type="hidden" name="item" value="${i.id}"><label>Твой вопрос<textarea name="message" minlength="3" maxlength="2000" required placeholder="Спроси о курсе или встрече"></textarea></label><label class="anon-check"><input type="checkbox" name="anonymous" value="1" checked> Анонимно</label>`,"Отправить вопрос")}${state.admin?'<h2>Управление</h2>'+btn("edit:"+i.id,"Изменить карточку")+(mentor?"":btn("qr:"+i.id,"Открыть QR на 5 минут")+note("Участники и даты посещений")+i.people.map(p=>note(esc(p.name)+" · "+p.id+" · "+esc(p.days||"нет отметок"))).join("")+
     (i.kind==="Курс"?"<h2>Занятия курса</h2>"+template+form("schedule",`<input type="hidden" name="item" value="${i.id}">`+upload(".csv"),"Заменить расписание курса"):"")+
     "<h2>Лекция или ДЗ</h2>"+form("admin/material/"+i.id,input("title","Название")+input("opens","Открыть с (МСК)","datetime-local",state.today+"T00:00")+upload(".pdf,.pptx,.docx,.txt,.zip","Файл до 15 МБ"),"Добавить материал")):""}`);
   photos(dialogContent);
@@ -522,16 +611,22 @@ function edit(i={}){
       ${note("Для сложного расписания загрузи CSV в карточке после создания курса.")}
     </fieldset>
     ${input("contact","@username ментора или канала клуба","text",i.contact,"")}
-    ${input("photo","Фото или обложка","file","",'accept="image/*"')}`,"Сохранить"));
+    <fieldset id="reward-fields"><label>Что выдаётся победителю<select name="reward_type"><option value="medal">Медаль в расписании</option><option value="wallpaper">Обои приложения</option><option value="banner">Баннер профиля</option></select></label>${input("reward_text","Подпись награды победителя","text",i.reward_text,'maxlength="200"')}<p class="hint" id="reward-size"></p>${note("Выдаётся только выбранный тип награды. PNG с прозрачностью сохраняется.")}</fieldset>
+    ${input("photo","Фото, обложка или изображение награды","file","",'accept="image/*"')}`,"Сохранить"));
   const select=dialogContent.querySelector("select"),fields=dialogContent.querySelector("fieldset");
-  const term=dialogContent.querySelector("#term");
+  const term=dialogContent.querySelector("#term"),rewardFields=dialogContent.querySelector("#reward-fields");
   const f=select.form.elements;
   f.format.value=i.format|| (i.club?"Семестровый":"Интенсив");
   f.club.value=i.club||"";
   f.repeat.value=i.repeat||(i.lessons?.length?"csv":f.format.value==="Интенсив"?"daily":"weekly");
+  f.reward_type.value=i.reward_type||"medal";
+  const rewardSizes={medal:"Предпочтительно: 1:1, минимум 512 × 512 px. Лучше PNG с прозрачным фоном.",wallpaper:"Предпочтительно: 9:16, 1080 × 1920 px. Важные детали размещай по центру.",banner:"Предпочтительно: 5:1 (15:3), 1500 × 300 px. Текст и главный объект — по центру."};
+  const syncRewardSize=()=>dialogContent.querySelector("#reward-size").textContent=rewardSizes[f.reward_type.value];
+  f.reward_type.onchange=syncRewardSize;syncRewardSize();
   select.onchange=()=>{
     fields.hidden=fields.disabled=["Ментор","Клуб"].includes(select.value);
     term.hidden=term.disabled=select.value!=="Курс";
+    rewardFields.hidden=rewardFields.disabled=select.value!=="Хакатон";
   };
   function syncTerm(){
     f.club.required=f.format.value==="Семестровый";
@@ -548,8 +643,11 @@ function edit(i={}){
 }
 const statusText=s=>({pending:"На проверке",approved:"Одобрено",rejected:"Отклонено"}[s]||s);
 function achievementForm(){
+  const hackathons=state.items.filter(i=>i.kind==="Хакатон");
   modal("Подать достижение",form("achievements",'<label>Тип заявки<select name="kind"><option value="hackathon_win">Победа на хакатоне</option><option value="transfer">Перезачёт предмета</option><option value="other">Другое достижение</option></select></label>'+
+    '<label>Хакатон<select name="item"><option value="">Без привязки</option>'+hackathons.map(i=>'<option value="'+i.id+'">'+esc(i.title)+'</option>').join("")+'</select></label>'+
     input("title","Название результата")+'<label>Описание<textarea name="description" maxlength="2000" placeholder="Место, соревнование, предмет и другие детали"></textarea></label>'+
+    note("Если выбрать хакатон, после одобрения откроется награда, назначенная его организатором.")+
     upload(".pdf,.png,.jpg,.jpeg,.zip","Подтверждение · PDF, изображение или ZIP до 5 МБ"),"Отправить на проверку"));
 }
 function applications(){
@@ -558,7 +656,7 @@ function applications(){
 function questionnaire(){
   modal("Анкета профиля",form("profile",'<input type="hidden" name="public" value="'+(state.me.public?"1":"0")+'">'+
     '<label>О себе<textarea name="about" maxlength="1000" required>'+esc(state.me.about)+'</textarea></label>'+
-    '<label>Интересы через запятую<textarea name="interests" maxlength="500" required>'+esc(state.me.interests)+'</textarea></label>'+input("contact","@username в Telegram","text",state.me.contact,"")+input("contact","@username в Telegram","text",state.me.contact,"")+note("Имя берётся из Telegram, группа — из настроек расписания."),"Сохранить анкету"));
+    '<label>Интересы через запятую<textarea name="interests" maxlength="500" required>'+esc(state.me.interests)+'</textarea></label>'+input("contact","@username в Telegram","text",state.me.contact,"")+note("Имя берётся из Telegram, группа — из настроек расписания."),"Сохранить анкету"));
 }
 function disputeForm(){
   modal("Оспорить посещение",form("disputes",'<label>Событие<select name="item">'+state.items.filter(i=>i.kind!=="Ментор"&&i.kind!=="Клуб").map(i=>'<option value="'+i.id+'">'+esc(i.title)+'</option>').join("")+'</select></label>'+
@@ -576,16 +674,23 @@ function customize(){
   const moduleLabels={today:"Сегодня",events:"Афиша",opportunities:"Возможности",profile:"Профиль",mentors:"Менторы",people:"Люди","Курс":"Курсы","Хакатон":"Хакатоны","Встреча":"Встречи"};
   const rows=s.navOrder.map((id,n)=>'<div class="custom-row"><strong>'+moduleLabels[id]+'</strong><span>'+btn("move:"+id,"←")+btn("move-back:"+id,"→")+btn("hide:"+id,s.hidden.includes(id)?"Показать":"Скрыть")+'</span></div>').join("");
   const extras=["mentors","people","Курс","Хакатон","Встреча"].map(id=>'<div class="custom-row"><strong>'+moduleLabels[id]+'</strong>'+btn("hide:"+id,s.hidden.includes(id)?"Показать":"Скрыть")+'</div>').join("");
-  const option=(name,value,label,selected,locked=false)=>'<option value="'+value+'" '+(selected===value?"selected":"")+(locked?' disabled':'')+'>'+label+(locked?' · заблокировано':'')+'</option>';
-  modal("Персонализация",note("Настройки сохраняются в профиле и применяются после перезапуска. Нельзя скрыть все основные разделы.")+
-    form("profile",'<input type="hidden" name="about" value="'+esc(state.me.about)+'"><input type="hidden" name="interests" value="'+esc(state.me.interests)+'"><input type="hidden" name="public" value="'+(state.me.public?"1":"0")+'"><input type="hidden" name="settings" id="settings-json">'+
+  const option=(name,value,label,selected,locked=false)=>'<option value="'+esc(value)+'" '+(selected===value?"selected":"")+(locked?' disabled':'')+'>'+esc(label)+(locked?' · заблокировано':'')+'</option>';
+  const wins=state.achievements.filter(a=>a.student===state.me.id&&a.kind==="hackathon_win"&&a.status==="approved");
+  const earned=(type,selected)=>wins.map(a=>option(type,"achievement:"+a.id,a.title,selected,!state.rewards.includes(type+":achievement:"+a.id))).join("");
+  modal("Персонализация",note("Настройки сохраняются в профиле и применяются сразу. Нельзя скрыть все основные разделы.")+
+    form("profile",'<input type="hidden" name="about" value="'+esc(state.me.about)+'"><input type="hidden" name="interests" value="'+esc(state.me.interests)+'"><input type="hidden" name="contact" value="'+esc(state.me.contact||"")+'"><input type="hidden" name="public" value="'+(state.me.public?"1":"0")+'"><input type="hidden" name="settings" id="settings-json">'+
       '<label>Тема<select name="theme"><option value="dark" '+(s.theme==="dark"?"selected":"")+'>Тёмная</option><option value="light" '+(s.theme==="light"?"selected":"")+'>Светлая</option></select></label>'+
       '<label>Акцентный цвет<input type="color" name="accent" value="'+esc(s.accent)+'"></label>'+
-      '<label>Обои<select name="wallpaper">'+option("wallpaper","grid","Сетка",s.wallpaper)+option("wallpaper","plain","Однотонные",s.wallpaper)+option("wallpaper","dots","Точки",s.wallpaper)+option("wallpaper","champion","Чемпионские",s.wallpaper,!state.rewards.includes("wallpaper:champion"))+'</select></label>'+
-      '<label>Баннер профиля<select name="banner">'+option("banner","default","Минималистичный",s.banner)+option("banner","hackathon-gold","Золото хакатона",s.banner,!state.rewards.includes("banner:hackathon-gold"))+'</select></label>',"Применить оформление")+
+      '<label>Обои<select name="wallpaper">'+option("wallpaper","grid","Сетка",s.wallpaper)+option("wallpaper","plain","Однотонные",s.wallpaper)+option("wallpaper","dots","Точки",s.wallpaper)+option("wallpaper","champion","Победное свечение",s.wallpaper,!state.rewards.includes("wallpaper:champion"))+earned("wallpaper",s.wallpaper)+'</select></label>'+
+      '<label>Баннер профиля<select name="banner">'+option("banner","default","Минималистичный",s.banner)+option("banner","hackathon-gold","Золото хакатона",s.banner,!state.rewards.includes("banner:hackathon-gold"))+earned("banner",s.banner)+'</select></label>'+
+      '<label>Медаль во всех разделах<select name="medal">'+option("medal","","Не показывать",s.medal)+earned("medal",s.medal)+'</select></label>',"Применить оформление")+
     '<h2>Порядок основных разделов</h2>'+rows+'<h2>Дополнительные модули</h2>'+extras);
 }
 async function updateSettings(next){
+  const currentForm=dialogContent.querySelector('form[data-api="profile"]');
+  for(const field of ["theme","accent","wallpaper","banner","medal"]){
+    if(currentForm?.elements[field])next[field]=currentForm.elements[field].value;
+  }
   const body=new FormData();
   for(const field of ["about","interests","contact"])body.set(field,state.me[field]);
   body.set("public",state.me.public?"1":"0");body.set("settings",JSON.stringify(next));
@@ -621,7 +726,7 @@ async function act(action){
     case "feed": return loadFeed();
     case "tag": tag=key;document.getElementById("list").innerHTML=results();return;
     case "section": following=key==="following";section=following?"news":key;category="Все";query="";tag="";break;
-    case "clubs": return modal("Клубы ITAM",cards(clubs()));
+    case "clubs": modal("Клубы ITAM",clubCards(clubs()));photos(dialogContent);return;
     case "follow":{
       const club=findItem(key);
       if(club.joined)body.set("cancel","1");
@@ -640,7 +745,7 @@ async function act(action){
     case "customize": return customize();
     case "person":{
       const p=state.people.find(p=>p.id===Number(key));
-      return modal(p.name,'<p class="eyebrow">'+esc(p.grp||"Студент МИСИС")+'</p><p class="body">'+esc(p.about)+'</p><div class="tags">'+p.interests.split(",").filter(Boolean).map(t=>'<span>'+esc(t.trim())+'</span>').join("")+'</div>'+note("Уровень "+(Math.floor(p.xp/100)+1)+" · "+p.xp+" XP")+(p.contact?`<a class="primary" href="https://t.me{esc(p.contact)}" target="_blank">Написать в Telegram ↗</a>`:""));
+      return modal(p.name,'<p class="eyebrow">'+esc(p.grp||"Студент МИСИС")+'</p><p class="body">'+esc(p.about)+'</p><div class="tags">'+p.interests.split(",").filter(Boolean).map(t=>'<span>'+esc(t.trim())+'</span>').join("")+'</div>'+note("Уровень "+(Math.floor(p.xp/100)+1)+" · "+p.xp+" XP")+(p.contact?`<a class="primary" href="https://t.me/${esc(p.contact)}" target="_blank" rel="noopener noreferrer">Написать в Telegram ↗</a>`:""));
     }
     case "mentor-match": return modal("Подбор ментора",'<label>Чему хотите научиться или с чем нужна помощь?<textarea name="query" minlength="3" maxlength="1000" placeholder="Например: хочу собрать backend на Python и подготовиться к стажировке"></textarea></label>'+btn("mentor-search","Подобрать","primary")+note("Подбор по совпадению технологий и направлений, без ИИ.")+'<div id="mentor-results"></div>');
     case "mentor-search": return mentorSearch();
@@ -671,7 +776,11 @@ async function act(action){
     case "schedule": return schedule();
     case "calendar": return modal("Календарь Moodle",note("Экспортируй календарь из Moodle в .ics. Импорт заменит предыдущие события. Для обновления загрузи файл снова.")+form("calendar",upload(".ics"),"Импортировать")+(state.me.calendar.length?form("calendar","","Очистить"):""));
     case "cancel": body.set("cancel","1");return save("join/"+key,body,"Запись отменена");
-    case "join": return save("join/"+key,body,"Ты в списке! Запись в профиле и расписании");
+    case "join":{
+      const item=findItem(key),hidden=settings().hidden.includes(item.kind)||(item.kind==="Ментор"&&settings().hidden.includes("mentors"));
+      if(hidden&&!confirm(`Раздел «${item.kind}» скрыт в твоей персонализации. Записаться всё равно? Запись будет доступна в профиле.`))return;
+      return save("join/"+key,body,hidden?"Ты в списке! Запись сохранена в профиле, хотя раздел скрыт":"Ты в списке! Запись в профиле и расписании");
+    }
     case "file":{
       const a=document.createElement("a");
       a.href=await api("file/"+key,null,true);
@@ -710,7 +819,7 @@ document.addEventListener("submit",async e=>{
   try{
     if(f.querySelector("#settings-json")){
       const next=structuredClone(settings());
-      for(const key of ["theme","accent","wallpaper","banner"])next[key]=f.elements[key].value;
+      for(const key of ["theme","accent","wallpaper","banner","medal"])next[key]=f.elements[key].value;
       f.elements.settings.value=JSON.stringify(next);
     }
     await save(f.dataset.api,new FormData(f),f.dataset.api==="check"?"Посещение отмечено":"Сохранено");

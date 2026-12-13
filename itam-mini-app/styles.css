@@ -103,7 +103,7 @@ main:focus { outline: none; }
 .nav-link { display: grid; place-items: center; align-content: center; gap: 6px; min-height: 55px; border-radius: 18px; color: #babac0; font-size: clamp(8px, 2.1vw, 10px); }
 .nav-link[aria-current] { background: #2d2d30; color: white; font-weight: 650; }
 .subnav-shell { padding: 6px var(--page-padding) 8px; border-bottom: 1px solid var(--line); }
-.subnav { display: grid; grid-template-columns: repeat(3, 1fr); padding: 5px; gap: 5px; background: var(--panel); border: 1px solid var(--line); border-radius: 17px; }
+.subnav { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); padding: 5px; gap: 5px; background: var(--panel); border: 1px solid var(--line); border-radius: 17px; }
 .subnav a { min-height: 41px; display: flex; justify-content: center; align-items: center; gap: 5px; border-radius: 12px; color: var(--muted); font-weight: 650; font-size: 12px; }
 .subnav .icon { width: 15px; height: 15px; }
 .subnav a[aria-current] { background: #f8f8f8; color: #121213; }
@@ -176,7 +176,7 @@ dialog::backdrop { background: #000a; }
 
 .row,.week,.days,.wave,.events .filters{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .row{margin:12px 0;flex-wrap:wrap}
-.row a,dialog a,small{color:#b7afff;font-size:14px}
+.row a,dialog a,small{color:var(--purple);font-size:14px}
 .today h2,.events h2,dialog h2{margin:22px 0 10px}
 .row h2,.dialog-header h2{margin:0;flex:1}
 .row:has(h2){margin-top:26px}
@@ -186,7 +186,7 @@ dialog::backdrop { background: #000a; }
   font:inherit;display:block;border-radius:15px;padding:11px 13px;background:#202024;border:1px solid #323237;max-width:100%;color:inherit;overflow-wrap:anywhere
 }
 .soft,dialog .primary,.chosen{font-size:14px;min-height:42px}
-dialog .primary,.days .chosen,.chosen{background:#b7afff;color:#17152c;font-weight:650}
+dialog .primary,.days .chosen,.chosen{background:var(--purple);color:#17152c;font-weight:650}
 .week{flex-wrap:nowrap;margin:17px 0 8px}
 .week button{border:0;background:transparent;padding:6px}
 .week button:nth-child(odd){font-size:24px;width:44px}
@@ -248,7 +248,7 @@ html{scroll-padding-bottom:calc(90px + var(--bar-bottom))}
 
 :root[data-wallpaper="plain"] .app{background-image:none}
 :root[data-wallpaper="dots"] .app{background-image:radial-gradient(#ffffff18 1px,transparent 1px);background-size:24px 24px}
-:root[data-wallpaper="champion"] .app{background-image:linear-gradient(135deg,#2b210b99,transparent 55%),radial-gradient(#ffd76a35 1px,transparent 1px);background-size:auto,28px 28px}
+:root[data-wallpaper="champion"] .app{background-image:radial-gradient(ellipse 90% 42% at 100% 0%,color-mix(in srgb,var(--purple) 14%,transparent),transparent 72%),radial-gradient(ellipse 75% 32% at 0% 100%,color-mix(in srgb,var(--purple) 7%,transparent),transparent 78%);background-size:100% 100%;background-repeat:no-repeat}
 :root[data-theme="light"]{color-scheme:light;background:#f6f6f8;color:#171719;--panel:#fff;--line:#dcdce2;--muted:#62626c}
 :root[data-theme="light"] .app,:root[data-theme="light"] .app-header{background-color:#f6f6f8}
 :root[data-theme="light"] .app-header,:root[data-theme="light"] .agenda,:root[data-theme="light"] .tile,:root[data-theme="light"] .chip,:root[data-theme="light"] .soft,:root[data-theme="light"] dialog input,:root[data-theme="light"] dialog select,:root[data-theme="light"] dialog textarea,:root[data-theme="light"] .events input{background:#fff;color:#171719;border-color:#d8d8df}
@@ -278,3 +278,78 @@ input[type="color"]{min-height:48px;padding:5px}
 
 .anon-check{display:flex;align-items:center;gap:10px;margin:8px 0 12px;cursor:pointer}
 .anon-check input{width:18px;height:18px;margin:0}
+
+/* Единый акцентный цвет для всех разделов. */
+.search:focus-within{border-color:var(--purple)}
+.course-tag{color:var(--purple);background:color-mix(in srgb,var(--purple) 16%,var(--panel))}
+.avatar{background:linear-gradient(130deg,color-mix(in srgb,var(--purple) 65%,white),var(--purple))}
+.feature{border-color:color-mix(in srgb,var(--purple) 38%,var(--line));background:color-mix(in srgb,var(--purple) 7%,var(--panel))}
+.tile-icon,.feedback-types [aria-pressed="true"]{background:color-mix(in srgb,var(--purple) 16%,var(--panel));border-color:color-mix(in srgb,var(--purple) 45%,var(--line))}
+.switch:checked{background:var(--purple)}
+time{color:var(--purple)}
+.tags span{color:var(--purple);background:color-mix(in srgb,var(--purple) 16%,var(--panel))}
+.portrait{background:linear-gradient(155deg,color-mix(in srgb,var(--purple) 24%,var(--panel)),var(--panel))}
+.portrait b{background:var(--purple)}
+.club-cover{background:linear-gradient(140deg,var(--purple),color-mix(in srgb,var(--purple) 35%,#101011))}
+#toast:not(:empty){background:color-mix(in srgb,var(--purple) 35%,white)}
+
+/* Возможности: воздух между группами и заметный акцент. */
+.opportunities .block-heading{margin-top:28px;margin-bottom:13px;color:var(--purple)}
+.opportunities .chip[aria-pressed="true"]{background:var(--purple);border-color:var(--purple);color:#101011}
+.opportunities .action .icon:last-child{color:var(--purple)}
+.opportunities .search{border-color:color-mix(in srgb,var(--purple) 32%,var(--line))}
+
+/* Каталог клубов: обложки не растягиваются и сохраняют ровную сетку. */
+.club-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:16px 12px;margin:14px 0 24px}
+.club-grid .club-album{display:block;width:100%;min-width:0;color:inherit}
+.club-grid .club-album strong{display:block;margin:0 3px 5px;font-size:15px;line-height:1.25}
+.club-grid .club-album small{display:block;margin:0 3px;color:var(--muted);font-size:12px;line-height:1.35}
+.club-grid .club-album:last-child .club-cover{border:0;background:linear-gradient(140deg,var(--purple),color-mix(in srgb,var(--purple) 35%,#101011))}
+.club-grid .club-cover{transition:transform .18s ease,border-color .18s ease;border:1px solid transparent}
+.club-grid .club-album:hover .club-cover{transform:translateY(-2px);border-color:var(--purple)}
+
+/* Контрастные состояния светлой темы. */
+.action.card:hover,.course:hover,.profile-option:hover{color:#fff}
+:root[data-theme="light"] .days button:not(.chosen){background:#fff;color:#171719;border-color:#d8d8df}
+:root[data-theme="light"] .days button:not(.chosen):hover{background:#e9e9ef;color:#171719}
+:root[data-theme="light"] .action.card:hover,:root[data-theme="light"] .course:hover,:root[data-theme="light"] .profile-option:hover{background:color-mix(in srgb,var(--purple) 10%,#fff);color:#171719;border-color:color-mix(in srgb,var(--purple) 35%,var(--line))}
+:root[data-theme="light"] .action.card:hover strong,:root[data-theme="light"] .course:hover strong,:root[data-theme="light"] .profile-option:hover strong{color:#171719}
+
+/* Косметика за конкретную победу. */
+.today-heading{position:relative;flex-wrap:nowrap;align-items:center;gap:10px}
+.today-heading.has-reward{min-height:112px}
+.today-heading h1{flex:none;min-width:0;margin-right:auto;font-size:clamp(26px,7vw,33px)}
+.today-heading .soft{flex:none;margin-left:auto;padding-inline:8px;font-size:clamp(11px,3vw,14px)}
+.schedule-panel.has-reward{padding-top:0;margin-top:-17px}
+.achievement-medal{position:absolute;z-index:1;pointer-events:none;left:50%;top:50%;transform:translate(-50%,-50%);width:112px;height:112px;object-fit:cover;padding:4px;border:1px solid color-mix(in srgb,var(--purple) 55%,var(--line));border-radius:22px;background:var(--panel);box-shadow:0 4px 18px #0004}
+.achievement-medal[hidden]{display:none}
+:root[data-wallpaper^="achievement"] .app{background-image:linear-gradient(#101011d9,#101011ed),var(--reward-wallpaper,none);background-size:auto,cover;background-position:center}
+:root[data-theme="light"][data-wallpaper^="achievement"] .app{background-image:linear-gradient(#f6f6f8e8,#f6f6f8f2),var(--reward-wallpaper,none)}
+.profile-banner[class*="achievement:"]{background-image:linear-gradient(110deg,color-mix(in srgb,var(--panel) 92%,transparent),color-mix(in srgb,var(--purple) 42%,transparent)),var(--reward-banner,none);background-size:cover;background-position:center;border-color:color-mix(in srgb,var(--purple) 48%,var(--line))}
+.reward-caption{margin:0 0 13px;font-size:13px;line-height:1.4;color:var(--muted)}
+@media(max-width:480px){.today-heading.has-reward{min-height:104px}.achievement-medal{width:104px;height:104px}.schedule-panel.has-reward{margin-top:-9px}}
+@media(max-width:380px){.today-heading.has-reward{min-height:84px}.today-heading{gap:7px}.today-heading .soft{font-size:10px;padding-inline:5px}.achievement-medal{width:84px;height:84px;border-radius:18px}.schedule-panel.has-reward{margin-top:11px}.club-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 10px}}
+
+/* Годовая карта реальных посещений. */
+.activity-board{padding:17px;margin:0 0 24px;overflow:hidden}
+.activity-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.activity-heading h2{font-size:20px}
+.activity-heading p{margin-top:5px;color:var(--muted);font-size:12px;line-height:1.4}
+.activity-heading>.icon{width:23px;height:23px;color:var(--purple)}
+.activity-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:15px 0 12px}
+.activity-stats span{display:flex;flex-direction:column;gap:3px;padding:8px;border-radius:11px;background:color-mix(in srgb,var(--purple) 7%,var(--panel));color:var(--muted);font-size:11px}
+.activity-stats strong{color:var(--purple);font-size:17px}
+.activity-scroll{overflow-x:auto;padding:5px 1px 11px;scrollbar-width:thin;scrollbar-color:var(--purple) transparent}
+.activity-months{display:grid;grid-auto-flow:column;grid-auto-columns:10px;gap:3px;width:max-content;height:17px;margin-bottom:4px;color:var(--muted);font-size:10px;line-height:17px}
+.activity-months span{white-space:nowrap}
+.activity-grid{display:grid;grid-template-rows:repeat(7,10px);grid-auto-flow:column;grid-auto-columns:10px;gap:3px;width:max-content}
+.activity-day{display:block;width:10px;height:10px;border-radius:2px;background:color-mix(in srgb,var(--muted) 13%,var(--panel))}
+.activity-day.level-1{background:color-mix(in srgb,var(--purple) 32%,var(--panel))}
+.activity-day.level-2{background:color-mix(in srgb,var(--purple) 55%,var(--panel))}
+.activity-day.level-3{background:color-mix(in srgb,var(--purple) 78%,var(--panel))}
+.activity-day.level-4{background:var(--purple)}
+.activity-day.is-future{opacity:.3}
+.activity-legend{display:flex;align-items:center;justify-content:space-between;gap:10px;color:var(--muted);font-size:10px;line-height:1.4}
+.activity-legend>span:last-child{display:flex;align-items:center;gap:4px;white-space:nowrap}
+.activity-legend .activity-day{display:inline-block;width:9px;height:9px}
+@media(max-width:380px){.activity-board{padding:14px}.activity-legend{align-items:flex-start;flex-direction:column}.activity-stats span{padding:7px;font-size:10px}}
