@@ -60,10 +60,10 @@ def setup():
     CREATE TABLE IF NOT EXISTS files(id INTEGER PRIMARY KEY,item INTEGER REFERENCES items,title TEXT,opens TEXT,filename TEXT,data BLOB);
     CREATE TABLE IF NOT EXISTS codes(item INTEGER PRIMARY KEY REFERENCES items,code TEXT UNIQUE,expires INTEGER,day TEXT);
     CREATE TABLE IF NOT EXISTS visits(item INTEGER REFERENCES items,id INTEGER REFERENCES students,day TEXT,PRIMARY KEY(item,id,day));
-    CREATE TABLE IF NOT EXISTS profiles(id INTEGER PRIMARY KEY REFERENCES students,about TEXT DEFAULT '',interests TEXT DEFAULT '',public INTEGER DEFAULT 0,settings TEXT DEFAULT '{}',xp INTEGER DEFAULT 0);
-    CREATE TABLE IF NOT EXISTS achievements(id INTEGER PRIMARY KEY,student INTEGER REFERENCES students,kind TEXT,title TEXT,description TEXT,status TEXT DEFAULT 'pending',filename TEXT,data BLOB,created TEXT,reviewed TEXT);
+    CREATE TABLE IF NOT EXISTS profiles(id INTEGER PRIMARY KEY REFERENCES students,about TEXT DEFAULT '',interests TEXT DEFAULT '',contact TEXT DEFAULT '',public INTEGER DEFAULT 0,settings TEXT DEFAULT '{}',xp INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS achievements(id INTEGER PRIMARY KEY,student INTEGER REFERENCES students,item INTEGER REFERENCES items,anonymous INTEGER DEFAULT 0,kind TEXT,title TEXT,description TEXT,status TEXT DEFAULT 'pending',filename TEXT,data BLOB,created TEXT,reviewed TEXT);
     CREATE TABLE IF NOT EXISTS rewards(student INTEGER REFERENCES students,reward TEXT,PRIMARY KEY(student,reward));
-    CREATE TABLE IF NOT EXISTS feedback(id INTEGER PRIMARY KEY,student INTEGER REFERENCES students,kind TEXT,message TEXT,created TEXT);
+    CREATE TABLE IF NOT EXISTS feedback(id INTEGER PRIMARY KEY,student INTEGER REFERENCES students,item INTEGER REFERENCES items,anonymous INTEGER DEFAULT 0,kind TEXT,message TEXT,created TEXT);
     CREATE TABLE IF NOT EXISTS disputes(id INTEGER PRIMARY KEY,student INTEGER REFERENCES students,item INTEGER REFERENCES items,day TEXT,reason TEXT,status TEXT DEFAULT 'pending',created TEXT,reviewed TEXT);
     """)
     if DEMO and not db.execute('select 1 from items').fetchone():
@@ -114,7 +114,7 @@ def setup():
             (102,'Тимур','ИНМ-01 · демо','Люблю алгоритмы и помогаю готовиться к контестам.','C++, алгоритмы, олимпиады'),
             (103,'Ника','ЭУП-01 · демо','Исследую данные и продуктовые гипотезы.','SQL, аналитика, продукт')]:
             db.execute('insert or ignore into students(id,name,grp) values(?,?,?)',(uid,name,group))
-            db.execute('insert or ignore into profiles(id,about,interests,public) values(?,?,?,1)',(uid,about,interests))
+            db.execute('insert or ignore into profiles(id,about,interests,contact,public) values(?,?,?,"lera_demo",1)',(uid,about,interests))
     db.close()
 
 
@@ -240,7 +240,7 @@ def state():
         if g.admin:
             item['people'] = [dict(p) for p in g.db.execute("""select s.id,s.name,(select group_concat(day) from visits where item=m.item and id=s.id) as days
                 from members m join students s on s.id=m.id where m.item=?""",(key,))]
-    profile = dict(g.db.execute('select about,interests,public,settings,xp from profiles where id=?',(g.uid,)).fetchone())
+    profile = dict(g.db.execute('select about,interests,contact,public,settings,xp from profiles where id=?',(g.uid,)).fetchone())
     profile['settings'] = clean_settings(profile['settings'])
     profile['public'] = bool(profile['public'])
     me.update(profile)
@@ -249,11 +249,10 @@ def state():
         from achievements a join students s on s.id=a.student where a.student=? or ? order by a.id desc""",(g.uid,g.admin))]
     disputes = [dict(r) for r in g.db.execute("""select d.id,d.student,s.name,i.title,d.day,d.reason,d.status,d.created
         from disputes d join students s on s.id=d.student join items i on i.id=d.item where d.student=? or ? order by d.id desc""",(g.uid,g.admin))]
-    people = [dict(r) for r in g.db.execute("""select s.id,s.name,s.grp,p.about,p.interests,p.xp
+    people = [dict(r) for r in g.db.execute("""select s.id,s.name,s.grp,p.about,p.interests,p.contact,p.xp
         from profiles p join students s on s.id=p.id where p.public=1 order by s.name""")]
     rewards = [r[0] for r in g.db.execute('select reward from rewards where student=?',(g.uid,))]
-    feedback = [dict(r) for r in g.db.execute("""select f.id,s.name,f.kind,f.message,f.created from feedback f
-        join students s on s.id=f.student order by f.id desc""")] if g.admin else []
+    feedback = [dict(r) for r in g.db.execute("""select f.id,case when f.anonymous=1 then 'Анонимный участник' else s.name end as name,i.title as item_title,f.kind,f.message,f.created from feedback f join students s on s.id=f.student left join items i on i.id=f.item order by f.id desc""")] if g.admin else []
     return jsonify(me=me,groups=groups,items=items,lessons=lessons,admin=g.admin,demo=DEMO,today=now().date().isoformat(),
                    achievements=achievements,disputes=disputes,people=people,rewards=rewards,feedback=feedback)
 
@@ -292,6 +291,8 @@ def clean_settings(raw):
 def save_profile():
     about = request.form.get('about','').strip()
     interests = request.form.get('interests','').strip()
+    contact = request.form.get('contact','').strip().lstrip('@')
+    contact = request.form.get('contact','').strip().lstrip('@')
     if len(about)>1000 or len(interests)>500:
         abort(422,'Сократи описание до 1000 и интересы до 500 символов')
     current = g.db.execute('select settings from profiles where id=?',(g.uid,)).fetchone()[0]
@@ -304,8 +305,8 @@ def save_profile():
             abort(403,'Этот баннер ещё не открыт')
     else:
         settings = clean_settings(current)
-    g.db.execute('update profiles set about=?,interests=?,public=?,settings=? where id=?',
-                 (about,interests,int(request.form.get('public')=='1'),json.dumps(settings),g.uid))
+    g.db.execute('update profiles set about=?,interests=?,contact=?,public=?,settings=? where id=?',
+                 (about,interests,contact,int(request.form.get('public')=='1'),json.dumps(settings),g.uid))
     return jsonify(ok=True)
 
 
@@ -361,9 +362,11 @@ def review_achievement(key):
 def feedback():
     kind = request.form.get('kind')
     message = request.form.get('message','').strip()
-    if kind not in ('idea','bug') or not 3<=len(message)<=4000:
+    item_id = int(request.form.get('item') or 0) or None
+    anonymous = int(request.form.get('anonymous') == '1')
+    if kind not in ('idea','bug','question') or not 3<=len(message)<=4000:
         abort(422,'Напиши сообщение от 3 до 4000 символов')
-    g.db.execute('insert into feedback(student,kind,message,created) values(?,?,?,?)',(g.uid,kind,message,now().isoformat()))
+    g.db.execute('insert into feedback(student,item,anonymous,kind,message,created) values(?,?,?,?,?,?)',(g.uid,item_id,anonymous,kind,message,now().isoformat()))
     return jsonify(ok=True)
 
 

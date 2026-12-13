@@ -275,3 +275,6 @@ html{scroll-padding-bottom:calc(90px + var(--bar-bottom))}
 #mentor-results .application{margin-top:14px}
 input[type="color"]{min-height:48px;padding:5px}
 @media(max-width:380px){.custom-row{align-items:flex-start;flex-direction:column}.custom-row>span{width:100%;flex-wrap:wrap}.profile-banner{padding:14px}}
+
+.anon-check{display:flex;align-items:center;gap:10px;margin:8px 0 12px;cursor:pointer}
+.anon-check input{width:18px;height:18px;margin:0}

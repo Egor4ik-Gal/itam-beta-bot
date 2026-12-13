@@ -408,7 +408,7 @@ screen.addEventListener("input", event => {
 screen.addEventListener("change", async event => {
   if (event.target.id !== "public-profile") return;
   const body=new FormData();
-  body.set("about",state.me.about);body.set("interests",state.me.interests);
+  body.set("about",state.me.about);body.set("interests",state.me.interests);body.set("contact",state.me.contact||"");body.set("contact",state.me.contact||"");
   body.set("public",event.target.checked?"1":"0");
   try{await api("profile",body);state.me.public=event.target.checked;toast("Публичность профиля сохранена");}
   catch(e){event.target.checked=!event.target.checked;error(e);}
@@ -499,8 +499,8 @@ function detail(i){
     ${i.contact?`<a class="primary" href="https://t.me/${esc(i.contact)}">Написать в Telegram ↗</a>`:""}
     ${mentor?"":finished(i)?note("Курс завершён. Запись закрыта."):note("Записались "+i.taken+" из "+i.capacity)+
       (i.joined?btn("cancel:"+i.id,"Отменить запись"):i.taken<i.capacity?btn("join:"+i.id,"Записаться","primary"):note("Места закончились"))}
-    ${i.materials.length?"<h2>Материалы</h2>"+i.materials.map(f=>btn("file:"+f.id,esc(f.title)+" · "+fmt(f.opens)+" ↓")).join(""):""}
-    ${state.admin?'<h2>Управление</h2>'+btn("edit:"+i.id,"Изменить карточку")+(mentor?"":btn("qr:"+i.id,"Открыть QR на 5 минут")+note("Участники и даты посещений")+i.people.map(p=>note(esc(p.name)+" · "+p.id+" · "+esc(p.days||"нет отметок"))).join("")+
+    ${i.materials.length?"<h2>Материалы</h2>"+i.materials.map(f=>btn("file:"+f.id,esc(f.title)+" · "+fmt(f.opens)+" ↓")).join(""):""}<h2>Вопрос организатору</h2>${form("feedback",`<input type="hidden" name="kind" value="question"><input type="hidden" name="item" value="${i.id}"><label>Твой вопрос<textarea name="message" minlength="3" maxlength="2000" required placeholder="Спроси о курсе или встрече"></textarea></label><label class="anon-check"><input type="checkbox" name="anonymous" value="1" checked> Анонимно</label>`,"Отправить вопрос")}
+    <h2>Вопрос организатору</h2>${form("feedback",`<input type="hidden" name="kind" value="question"><input type="hidden" name="item" value="${i.id}"><label>Твой вопрос<textarea name="message" minlength="3" maxlength="2000" required placeholder="Спроси о курсе или встрече"></textarea></label><label class="anon-check"><input type="checkbox" name="anonymous" value="1" checked> Анонимно</label>`,"Отправить вопрос")}${state.admin?'<h2>Управление</h2>'+btn("edit:"+i.id,"Изменить карточку")+(mentor?"":btn("qr:"+i.id,"Открыть QR на 5 минут")+note("Участники и даты посещений")+i.people.map(p=>note(esc(p.name)+" · "+p.id+" · "+esc(p.days||"нет отметок"))).join("")+
     (i.kind==="Курс"?"<h2>Занятия курса</h2>"+template+form("schedule",`<input type="hidden" name="item" value="${i.id}">`+upload(".csv"),"Заменить расписание курса"):"")+
     "<h2>Лекция или ДЗ</h2>"+form("admin/material/"+i.id,input("title","Название")+input("opens","Открыть с (МСК)","datetime-local",state.today+"T00:00")+upload(".pdf,.pptx,.docx,.txt,.zip","Файл до 15 МБ"),"Добавить материал")):""}`);
   photos(dialogContent);
@@ -558,7 +558,7 @@ function applications(){
 function questionnaire(){
   modal("Анкета профиля",form("profile",'<input type="hidden" name="public" value="'+(state.me.public?"1":"0")+'">'+
     '<label>О себе<textarea name="about" maxlength="1000" required>'+esc(state.me.about)+'</textarea></label>'+
-    '<label>Интересы через запятую<textarea name="interests" maxlength="500" required>'+esc(state.me.interests)+'</textarea></label>'+note("Имя берётся из Telegram, группа — из настроек расписания."),"Сохранить анкету"));
+    '<label>Интересы через запятую<textarea name="interests" maxlength="500" required>'+esc(state.me.interests)+'</textarea></label>'+input("contact","@username в Telegram","text",state.me.contact,"")+input("contact","@username в Telegram","text",state.me.contact,"")+note("Имя берётся из Telegram, группа — из настроек расписания."),"Сохранить анкету"));
 }
 function disputeForm(){
   modal("Оспорить посещение",form("disputes",'<label>Событие<select name="item">'+state.items.filter(i=>i.kind!=="Ментор"&&i.kind!=="Клуб").map(i=>'<option value="'+i.id+'">'+esc(i.title)+'</option>').join("")+'</select></label>'+
@@ -587,14 +587,14 @@ function customize(){
 }
 async function updateSettings(next){
   const body=new FormData();
-  for(const field of ["about","interests"])body.set(field,state.me[field]);
+  for(const field of ["about","interests","contact"])body.set(field,state.me[field]);
   body.set("public",state.me.public?"1":"0");body.set("settings",JSON.stringify(next));
   await api("profile",body);state.me.settings=next;applySettings();customize();
 }
 function admin(){
   const requests=state.achievements.filter(a=>a.status==="pending").map(a=>'<article class="application card"><strong>'+esc(a.title)+'</strong><p>'+esc(a.name)+' · '+esc(a.description)+'</p>'+btn("achievement-file:"+a.id,"Файл")+btn("review-achievement:"+a.id,"Одобрить","primary")+btn("reject-achievement:"+a.id,"Отклонить")+'</article>').join("");
   const disputes=state.disputes.filter(d=>d.status==="pending").map(d=>'<article class="application card"><strong>'+esc(d.title)+' · '+esc(d.day)+'</strong><p>'+esc(d.name)+' · '+esc(d.reason)+'</p>'+btn("review-dispute:"+d.id,"Одобрить и отметить","primary")+btn("reject-dispute:"+d.id,"Отклонить")+'</article>').join("");
-  const feedback=state.feedback.map(f=>'<article class="application card"><strong>'+(f.kind==="bug"?"Ошибка":"Идея")+' · '+esc(f.name)+'</strong><p>'+esc(f.message)+'</p></article>').join("");
+  const feedback=state.feedback.map(f=>'<article class="application card"><strong>'+(f.kind==="bug"?"Ошибка":f.kind==="question"?"Вопрос":"Идея")+(f.item_title?" · "+esc(f.item_title):"")+' · '+esc(f.name)+'</strong><p>'+esc(f.message)+'</p></article>').join("");
   modal("Управление",'<h2>Заявки на достижения</h2>'+(requests||note("Новых заявок нет"))+'<h2>Оспаривание посещений</h2>'+(disputes||note("Новых обращений нет"))+'<h2>Обратная связь</h2>'+(feedback||note("Сообщений пока нет"))+
     '<h2>Контент</h2>'+btn("launch","Запустить курс или интенсив","primary")+btn("edit","Создать карточку")+cards(state.items)+"<h2>Группы факультетов</h2>"+template+
     form("schedule",input("name","Название группы · совпадение заменит расписание")+upload(".csv"),"Сохранить группу"));
@@ -640,7 +640,7 @@ async function act(action){
     case "customize": return customize();
     case "person":{
       const p=state.people.find(p=>p.id===Number(key));
-      return modal(p.name,'<p class="eyebrow">'+esc(p.grp||"Студент МИСИС")+'</p><p class="body">'+esc(p.about)+'</p><div class="tags">'+p.interests.split(",").filter(Boolean).map(t=>'<span>'+esc(t.trim())+'</span>').join("")+'</div>'+note("Уровень "+(Math.floor(p.xp/100)+1)+" · "+p.xp+" XP"));
+      return modal(p.name,'<p class="eyebrow">'+esc(p.grp||"Студент МИСИС")+'</p><p class="body">'+esc(p.about)+'</p><div class="tags">'+p.interests.split(",").filter(Boolean).map(t=>'<span>'+esc(t.trim())+'</span>').join("")+'</div>'+note("Уровень "+(Math.floor(p.xp/100)+1)+" · "+p.xp+" XP")+(p.contact?`<a class="primary" href="https://t.me{esc(p.contact)}" target="_blank">Написать в Telegram ↗</a>`:""));
     }
     case "mentor-match": return modal("Подбор ментора",'<label>Чему хотите научиться или с чем нужна помощь?<textarea name="query" minlength="3" maxlength="1000" placeholder="Например: хочу собрать backend на Python и подготовиться к стажировке"></textarea></label>'+btn("mentor-search","Подобрать","primary")+note("Подбор по совпадению технологий и направлений, без ИИ.")+'<div id="mentor-results"></div>');
     case "mentor-search": return mentorSearch();
