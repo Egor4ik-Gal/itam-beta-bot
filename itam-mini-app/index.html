@@ -6,12 +6,27 @@
   <meta name="theme-color" content="#101011">
   <title>ITAM.Bot</title>
   <link rel="stylesheet" href="styles.css">
+  <script>
+    if (location.protocol === "https:") {
+      document.write('<script src="https://telegram.org/js/telegram-web-app.js"><\/script>');
+    }
+  </script>
   <script defer src="app.js"></script>
 </head>
 <body>
   <div class="app">
     <header class="app-header">
-      <a class="brand" href="#today" aria-label="ITAM, сегодня"><span class="brand-initial">i<span class="santa-hat" aria-hidden="true"></span></span>t·am<span class="brand-snow" aria-hidden="true">
+      <a class="brand" href="#today" aria-label="ITAM, сегодня"><span class="brand-initial">i<svg class="santa-hat" viewBox="0 0 44 34" aria-hidden="true">
+        <path fill="#c71938" d="M4 25 10 11 18 4 27 3 34 6 39 16 29 13 33 25Z"/>
+        <path fill="#ff5262" d="M4 25 10 11 18 4 27 3 19 12 14 22Z"/>
+        <path fill="#ff8584" d="M10 11 18 4 14 12 6 21Z"/>
+        <path fill="#ee2b47" d="M14 22 19 12 27 3 25 15 31 23Z"/>
+        <path fill="#991634" d="M25 15 29 9 39 16 29 13 32 23Z"/>
+        <path fill="#ff6567" d="M27 3 34 6 39 16 32 10Z"/>
+        <path fill="#ffe4e0" d="M1 25 Q2 19 11 20 Q21 18 32 21 Q38 22 35 29 L32 31 Q17 27 4 32 Q0 31 1 25"/>
+        <path fill="#fff" d="M1 26 Q2 19 11 20 Q24 17 33 21 Q37 22 35 27 Q17 24 2 29Z"/>
+        <g class="pompom"><path fill="#ffe4e0" d="M31 16 34 11 39 10 43 14 43 19 39 22 34 21Z"/><circle cx="37" cy="15" r="5" fill="white"/></g>
+      </svg></span>t·am<span class="brand-snow" aria-hidden="true">
           <span style="--start: 6%; --duration: 4.1s; --delay: -1.2s; --drift: 4px"></span>
           <span style="--start: 20%; --duration: 4.8s; --delay: -3.2s; --drift: -3px; --size: 3px"></span>
           <span style="--start: 34%; --duration: 3.6s; --delay: -.6s; --drift: 3px"></span>
@@ -26,7 +41,13 @@
     <div id="subnavigation"></div>
     <main id="screen" tabindex="-1"></main>
     <nav id="navigation" aria-label="Основные разделы"></nav>
+    <svg class="snowdrift" viewBox="0 0 400 24" preserveAspectRatio="none" aria-hidden="true">
+      <path fill="#c6cff0" d="M0 7 Q16 0 39 11 T113 14 Q142 8 175 15 T270 14 Q314 6 337 12 T400 4 V24 H0Z"/>
+      <path fill="#f1f6ff" d="M0 13 Q18 8 44 14 T128 16 Q156 11 202 17 T302 16 Q331 13 351 15 T400 9 V24 H0Z"/>
+      <path fill="#dce7fe" d="M0 19 Q32 13 66 20 T164 21 Q204 16 249 21 T348 20 Q380 15 400 18 V24 H0Z"/>
+    </svg>
   </div>
+  <output id="toast" role="status"></output>
   <dialog id="dialog" aria-labelledby="dialog-title">
     <div class="dialog-header">
       <h2 id="dialog-title"></h2>

@@ -1,0 +1,12 @@
+.env
+.deps/
+.venv/
+*.sqlite*
+__pycache__/
+.idea/
+.preview*/
+.runtime/
+.preview.png
+.preview-*.png
+itam-mini-app/news.json
+mentors.gif
