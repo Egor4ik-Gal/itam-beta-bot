@@ -245,3 +245,33 @@ dialog label{color:#c8c8d0;font-size:14px}
 #club-news .news-card{background:#111114}
 html{scroll-padding-bottom:calc(90px + var(--bar-bottom))}
 #toast{pointer-events:none}
+
+:root[data-wallpaper="plain"] .app{background-image:none}
+:root[data-wallpaper="dots"] .app{background-image:radial-gradient(#ffffff18 1px,transparent 1px);background-size:24px 24px}
+:root[data-wallpaper="champion"] .app{background-image:linear-gradient(135deg,#2b210b99,transparent 55%),radial-gradient(#ffd76a35 1px,transparent 1px);background-size:auto,28px 28px}
+:root[data-theme="light"]{color-scheme:light;background:#f6f6f8;color:#171719;--panel:#fff;--line:#dcdce2;--muted:#62626c}
+:root[data-theme="light"] .app,:root[data-theme="light"] .app-header{background-color:#f6f6f8}
+:root[data-theme="light"] .app-header,:root[data-theme="light"] .agenda,:root[data-theme="light"] .tile,:root[data-theme="light"] .chip,:root[data-theme="light"] .soft,:root[data-theme="light"] dialog input,:root[data-theme="light"] dialog select,:root[data-theme="light"] dialog textarea,:root[data-theme="light"] .events input{background:#fff;color:#171719;border-color:#d8d8df}
+:root[data-theme="light"] #navigation{background:#fffffff0;border-color:#d8d8df}
+:root[data-theme="light"] .nav-link{color:#5f5f68}
+:root[data-theme="light"] .nav-link[aria-current]{background:#e9e9ef;color:#171719}
+:root[data-theme="light"] .today strong,:root[data-theme="light"] .tile strong,:root[data-theme="light"] .agenda button{color:#171719}
+:root[data-theme="light"] .subnav a[aria-current],:root[data-theme="light"] .chip[aria-pressed="true"],:root[data-theme="light"] .primary{background:#202024;color:#fff;border-color:#202024}
+:root[data-theme="light"] .feature{background:#f0eef9;border-color:#ccc4e5}
+:root[data-theme="light"] .secondary{background:#fff;color:#202024;border-color:#d0d0d8}
+:root[data-theme="light"] .feedback textarea{background:#fff;color:#171719}
+:root[data-theme="light"] dialog input,:root[data-theme="light"] dialog select,:root[data-theme="light"] dialog textarea{color:#171719}
+:root[data-theme="light"] .snowdrift,:root[data-theme="light"] .brand-snow{display:none}
+.profile-banner{padding:18px;border:1px solid var(--line);border-radius:22px;margin-bottom:20px;background:linear-gradient(135deg,color-mix(in srgb,var(--purple) 20%,var(--panel)),var(--panel))}
+.profile-banner.hackathon-gold{background:linear-gradient(125deg,#5b3e08,#d2a638 52%,#fff0a6);color:#201704;border-color:#f5d36c}
+.profile-banner.hackathon-gold .eyebrow{color:#47330d}
+.profile-banner .profile-header{margin-bottom:16px}
+.level{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14px}
+.rewards{margin-bottom:22px}.rewards h2{margin-bottom:12px}.reward-list{display:flex;gap:8px;flex-wrap:wrap}
+.reward{padding:7px 10px;border-radius:12px;background:color-mix(in srgb,var(--purple) 18%,var(--panel));font-size:12px}
+.application{padding:14px;margin:10px 0;overflow-wrap:anywhere}.application p{margin:8px 0;line-height:1.45;white-space:pre-wrap}.application strong{display:block}
+.custom-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 0;border-bottom:1px solid var(--line)}
+.custom-row>span{display:flex;gap:5px}.custom-row .soft{width:auto;min-width:42px;margin:0;padding:8px 10px}
+#mentor-results .application{margin-top:14px}
+input[type="color"]{min-height:48px;padding:5px}
+@media(max-width:380px){.custom-row{align-items:flex-start;flex-direction:column}.custom-row>span{width:100%;flex-wrap:wrap}.profile-banner{padding:14px}}

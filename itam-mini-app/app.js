@@ -37,19 +37,16 @@ const subnavigation = [
   ["people", "Люди", "search"]
 ];
 
-const people = [
-  { title: "Алекс", note: "МИСИС · Python, алгоритмы" },
-  { title: "Саша", note: "ITAM · дизайн, разработка" },
-  { title: "Женя", note: "ITAM.Courses · машинное обучение" }
-];
-
-let publicProfile = readProfileSetting();
-function readProfileSetting() {
-  try {
-    return localStorage.getItem("itam.demo.public-profile") === "true";
-  } catch {
-    return false;
-  }
+const settings = () => state?.me?.settings || {navOrder:navigation.map(n=>n[0]),hidden:[],theme:"dark",accent:"#A398FF",wallpaper:"grid",banner:"default"};
+const visibleNavigation = () => settings().navOrder.map(id=>navigation.find(n=>n[0]===id)).filter(n=>n&&!settings().hidden.includes(n[0]));
+const visibleSubnavigation = () => subnavigation.filter(n=>!settings().hidden.includes(n[0]));
+const allowedItem = i => !settings().hidden.includes(i.kind) && !(i.kind==="Ментор"&&settings().hidden.includes("mentors"));
+function applySettings(){
+  const s=settings();
+  document.documentElement.dataset.theme=s.theme;
+  document.documentElement.dataset.wallpaper=s.wallpaper;
+  document.documentElement.style.setProperty("--purple",s.accent);
+  document.querySelector('meta[name="theme-color"]').content=s.theme==="light"?"#f6f6f8":"#101011";
 }
 
 const screen = document.querySelector("#screen");
@@ -76,7 +73,10 @@ const fmt = s => new Date(s.slice(0,10)+"T12:00").toLocaleDateString("ru",{day:"
 const dateAt = (s,n) => new Date(Date.parse(s)+n*86400000).toISOString().slice(0,10);
 const weekday = s => (new Date(s).getUTCDay()+6)%7;
 const parity = s => Math.floor((Date.parse(s)-Date.parse("2026-08-31"))/604800000)%2 ? "нижняя":"верхняя";
-const page = () => [...navigation,...subnavigation].find(([id])=>id===location.hash.slice(1))?.[0] || "today";
+const page = () => {
+  const found=[...navigation,...subnavigation].find(([id])=>id===location.hash.slice(1))?.[0];
+  return found&&!settings().hidden.includes(found)?found:visibleNavigation()[0]?.[0]||"today";
+};
 const btn = (action,label,cls="soft") => `<button class="${cls}" data-do="${action}">${label}</button>`;
 const note = s => `<p class="hint">${s}</p>`;
 const findItem = id => state.items.find(i=>i.id===Number(id));
@@ -104,6 +104,7 @@ async function load(){
   try{
     state=await api("state");
     selected ||= state.today;
+    applySettings();
     render();
   }catch(e){screen.innerHTML=note(esc(e.message))+btn("reload","Повторить");}
 }
@@ -136,7 +137,7 @@ function today(){
     }
   }
   addLessons(state.lessons);
-  const mine=items.filter(i=>i.joined&&i.kind!=="Клуб");
+  const mine=items.filter(i=>i.joined&&i.kind!=="Клуб"&&allowedItem(i));
   for(const i of mine){
     if(i.lessons.length){
       if(selected>=i.start.slice(0,10)&&(!i.ends||selected<=i.ends)) addLessons(i.lessons,i);
@@ -228,7 +229,7 @@ function results(){
     return '<div class="filters">'+["",...topics].map(t=>btn("tag:"+esc(t),esc(t||"Все"),tag===t?"chosen":"soft")).join("")+'</div>'+
       note("Обновлено "+fmt(feed.updated)+" МСК")+postCards(posts);
   }
-  const list=state.items.filter(i=>i.start&&(i.ends||i.start.slice(0,10))>=state.today&&
+  const list=state.items.filter(i=>allowedItem(i)&&i.start&&(i.ends||i.start.slice(0,10))>=state.today&&
     (category==="Все"||category===i.kind)&&[i.title,i.body,i.place].join(" ").toLowerCase().includes(query.toLowerCase()));
   if(page()==="events") list.sort((a,b)=>a.start.localeCompare(b.start));
   return cards(list);
@@ -269,7 +270,7 @@ function opportunitiesScreen() {
 
 function mentorsScreen() {
   return intro("ITAM Alumni", "Найдите своего ментора", "Выпускники помогают с карьерой, технологиями и выбором профессионального трека") +
-    '<button type="button" class="action card callout" data-stub="Подбор ментора"><span><small>Не знаете, кого выбрать?</small><strong>Опишите запрос — мы подберём</strong></span>' + icon("chevron") + "</button>" +
+    '<button type="button" class="action card callout" data-do="mentor-match"><span><small>Не знаете, кого выбрать?</small><strong>Опишите запрос — мы подберём</strong></span>' + icon("chevron") + "</button>" +
     search("Имя или направление") + filters(["Все", ...new Set(state.items.filter(i=>i.kind==="Ментор").map(i=>esc(i.place)))]) +
     '<p class="results-count" id="result-count" aria-live="polite"></p><div id="results"></div>';
 }
@@ -296,18 +297,22 @@ function profile() {
   const extras=action("Мои записи","Ближайшие мероприятия и встречи","calendar","","bookings")+
     action("Расписание",esc(me.custom?"Личное расписание":me.grp||"Выбор группы и загрузка CSV"),"calendar","","schedule")+
     action("Календарь Moodle","Импорт событий из файла .ics","book","","calendar")+
+    action("Персонализация","Порядок разделов, тема, цвет, обои и баннер","compass","","customize")+
     action("Сервисы","ITAM, МИСИС и Moodle","compass","","services")+
-    (state.admin?action("Управление","Курсы, события, менторы и группы","users","","admin"):"");
-  return '<div class="profile-header"><div class="avatar" aria-hidden="true">'+esc(me.name[0])+'</div><div><p class="eyebrow">Профиль участника</p><h1>'+esc(me.name)+'</h1></div></div>' +
-    clubShelf() + enrolled +
-    '<section class="feature card"><div class="feature-top"><span class="tile-icon">' + icon("trophy") + '</span><div><h2>Перезачёт предметов</h2><p>Загрузите результат соревнования и подтверждающие материалы.</p></div></div>' +
-    '<div class="buttons"><button type="button" class="primary" data-stub="Подать достижение">' + icon("plus") + 'Подать достижение</button><button type="button" class="secondary" data-stub="Мои заявки">Мои заявки</button></div></section>' +
-    '<div class="list">' + action("Посещения мероприятий", "Мероприятия, на которых вы отметились", "calendar", "", "visits") +
-    action("Посещения курсов", "Курсы и даты посещённых занятий", "book", "", "courseVisits") + extras +
-    '<label class="profile-option card"><span class="tile-icon">' + icon("users") + '</span><span><strong>Публичный профиль</strong><small>Показывать профиль в поиске участников и на страницах клубов.</small></span><input class="switch" type="checkbox" role="switch" aria-label="Публичный профиль" id="public-profile"' + (publicProfile ? " checked" : "") + '></label>' +
-    action("Анкета профиля", "Имя, группа, интересы и плашки для знакомств") + action("Оспорить посещение или баллы") + "</div>" +
-    '<section class="feature card feedback"><div class="feature-top"><span class="tile-icon">' + icon("send") + '</span><div><h2>Помоги сделать бот лучше</h2><p>Сообщения об ошибках и идеи помогают быстрее исправлять проблемы и улучшать бот.</p></div></div>' +
-    '<form id="feedback"><div class="feedback-types"><button type="button" class="chip" data-feedback="idea" aria-pressed="true">Поделиться идеей</button><button type="button" class="chip" data-feedback="bug" aria-pressed="false">Сообщить об ошибке</button></div>' +
+    (state.admin?action("Управление","Заявки, обращения, события и группы","users","","admin"):"");
+  const rewards=state.rewards.length?state.rewards.map(r=>'<span class="reward">'+esc(r.replaceAll(":"," · "))+'</span>').join(""):note("Первые награды появятся после подтверждения достижения.");
+  return '<div class="profile-banner '+esc(me.settings.banner)+'"><div class="profile-header"><div class="avatar" aria-hidden="true">'+esc(me.name[0])+'</div><div><p class="eyebrow">Профиль участника</p><h1>'+esc(me.name)+'</h1></div></div>'+
+    '<div class="level"><strong>Уровень '+me.level+'</strong><span>'+me.xp+' XP</span></div></div>'+
+    '<section class="rewards"><h2>Награды и открытые материалы</h2><div class="reward-list">'+rewards+'</div></section>'+clubShelf()+enrolled+
+    '<section class="feature card"><div class="feature-top"><span class="tile-icon">'+icon("trophy")+'</span><div><h2>Достижения и перезачёт</h2><p>Подай победу на хакатоне, результат для перезачёта или другое достижение. После проверки начисляются XP и открываются награды.</p></div></div>'+
+    '<div class="buttons">'+btn("achievement",icon("plus")+"Подать достижение","primary")+btn("applications","Мои заявки","secondary")+'</div></section>'+
+    '<div class="list">'+action("Посещения мероприятий","Мероприятия, на которых вы отметились","calendar","","visits")+
+    action("Посещения курсов","Курсы и даты посещённых занятий","book","","courseVisits")+extras+
+    '<label class="profile-option card"><span class="tile-icon">'+icon("users")+'</span><span><strong>Публичный профиль</strong><small>Показывать анкету в поиске участников. Настройка сохраняется на сервере.</small></span><input class="switch" type="checkbox" role="switch" aria-label="Публичный профиль" id="public-profile"'+(me.public?" checked":"")+'></label>'+
+    action("Анкета профиля","О себе, интересы и плашки для знакомств","user","","questionnaire")+
+    action("Оспорить посещение","Укажи событие, дату и причину — организатор проверит обращение","calendar","","dispute")+'</div>'+
+    '<section class="feature card feedback"><div class="feature-top"><span class="tile-icon">'+icon("send")+'</span><div><h2>Помоги сделать бот лучше</h2><p>Сообщения об ошибках и идеи сохраняются и доступны организаторам.</p></div></div>'+
+    '<form id="feedback" data-kind="idea"><div class="feedback-types"><button type="button" class="chip" data-feedback="idea" aria-pressed="true">Поделиться идеей</button><button type="button" class="chip" data-feedback="bug" aria-pressed="false">Сообщить об ошибке</button></div>'+
     '<label id="feedback-label" for="message">Что можно улучшить?</label><textarea id="message" maxlength="4000" placeholder="Расскажи об идее или впечатлении от бота"></textarea><output class="counter" for="message" id="counter">0 / 4000</output><button class="primary" type="submit" disabled>Отправить</button></form></section>';
 }
 
@@ -339,12 +344,12 @@ function renderResults(){
   const empty='<p class="card placeholder">Ничего не найдено</p>';
   const list=items=>'<div class="list">'+items.map(i=>action(esc(i.title),esc(i.place),"","","view:"+i.id)).join("")+'</div>';
   if(current==="people"){
-    const found=(state.demo?people:[]).filter(i=>matches(q,i.title,i.note));
+    const found=state.people.filter(i=>matches(q,i.name,i.grp||"",i.about,i.interests));
     count.textContent=countLabel(found.length,["участник","участника","участников"]);
-    results.innerHTML=found.length?'<div class="list">'+found.map(i=>action(i.title,i.note)).join("")+'</div>':empty;
+    results.innerHTML=found.length?'<div class="list">'+found.map(i=>action(esc(i.name),esc([i.grp,i.interests].filter(Boolean).join(" · ")),"user","","person:"+i.id)).join("")+'</div>':empty;
     return;
   }
-  const found=state.items.filter(i=>matches(q,i.title,i.body,i.place,i.kind));
+  const found=state.items.filter(i=>allowedItem(i)&&matches(q,i.title,i.body,i.place,i.kind));
   if(current==="mentors"){
     const mentors=found.filter(i=>i.kind==="Ментор"&&(category==="Все"||i.place===category));
     count.textContent=countLabel(mentors.length,["ментор","ментора","менторов"]);
@@ -382,6 +387,7 @@ screen.addEventListener("click", event => {
     openDialog(button.dataset.stub, "Эта функция пока не подключена.");
   } else if (button.dataset.feedback) {
     const isBug = button.dataset.feedback === "bug";
+    screen.querySelector("#feedback").dataset.kind=button.dataset.feedback;
     screen.querySelector("#feedback-label").textContent = isBug ? "Что случилось?" : "Что можно улучшить?";
     screen.querySelector("#message").placeholder = isBug ? "Опиши ошибку и как она возникла" : "Расскажи об идее или впечатлении от бота";
     for (const option of screen.querySelectorAll("[data-feedback]")) {
@@ -399,30 +405,32 @@ screen.addEventListener("input", event => {
   }
 });
 
-screen.addEventListener("change", event => {
+screen.addEventListener("change", async event => {
   if (event.target.id !== "public-profile") return;
-
-  publicProfile = event.target.checked;
-  try {
-    localStorage.setItem("itam.demo.public-profile", String(publicProfile));
-  } catch {
-    // Keep the choice for the current visit if browser storage is disabled.
-  }
+  const body=new FormData();
+  body.set("about",state.me.about);body.set("interests",state.me.interests);
+  body.set("public",event.target.checked?"1":"0");
+  try{await api("profile",body);state.me.public=event.target.checked;toast("Публичность профиля сохранена");}
+  catch(e){event.target.checked=!event.target.checked;error(e);}
 });
 
-screen.addEventListener("submit", event => {
+screen.addEventListener("submit", async event => {
   if (event.target.id !== "feedback") return;
-
   event.preventDefault();
-  openDialog("Обратная связь", "Отправка недоступна в демоверсии. Введённый текст остался в форме.");
+  const form=event.target,button=form.querySelector("[type=submit]");
+  const body=new FormData();body.set("kind",form.dataset.kind);body.set("message",form.querySelector("#message").value);
+  button.disabled=true;
+  try{await api("feedback",body);form.querySelector("#message").value="";form.querySelector("#counter").value="0 / 4000";toast("Спасибо! Сообщение сохранено");}
+  catch(e){error(e);button.disabled=false;}
 });
 
 
 function render(){
   const current=page();
   const nested=subnavigation.some(([route])=>route===current);
-  nav.innerHTML=links(navigation,nested?"opportunities":current,"nav-link");
-  subnav.innerHTML=nested?'<div class="subnav-shell"><nav class="subnav" aria-label="Возможности">'+links(subnavigation,current)+'</nav></div>':"";
+  nav.innerHTML=links(visibleNavigation(),nested?"opportunities":current,"nav-link");
+  nav.style.gridTemplateColumns=`repeat(${visibleNavigation().length},1fr)`;
+  subnav.innerHTML=nested?'<div class="subnav-shell"><nav class="subnav" aria-label="Возможности">'+links(visibleSubnavigation(),current)+'</nav></div>':"";
   const views={today,events:catalog,opportunities:opportunitiesScreen,mentors:mentorsScreen,people:peopleScreen,profile};
   screen.className=current;
   screen.innerHTML=views[current]();
@@ -538,8 +546,57 @@ function edit(i={}){
   syncTerm();
   select.onchange();
 }
+const statusText=s=>({pending:"На проверке",approved:"Одобрено",rejected:"Отклонено"}[s]||s);
+function achievementForm(){
+  modal("Подать достижение",form("achievements",'<label>Тип заявки<select name="kind"><option value="hackathon_win">Победа на хакатоне</option><option value="transfer">Перезачёт предмета</option><option value="other">Другое достижение</option></select></label>'+
+    input("title","Название результата")+'<label>Описание<textarea name="description" maxlength="2000" placeholder="Место, соревнование, предмет и другие детали"></textarea></label>'+
+    upload(".pdf,.png,.jpg,.jpeg,.zip","Подтверждение · PDF, изображение или ZIP до 5 МБ"),"Отправить на проверку"));
+}
+function applications(){
+  modal("Мои заявки",state.achievements.filter(a=>a.student===state.me.id).map(a=>'<article class="application card"><strong>'+esc(a.title)+'</strong><p>'+esc(a.description)+'</p><small>'+statusText(a.status)+' · '+esc(a.filename)+'</small>'+btn("achievement-file:"+a.id,"Скачать файл")+'</article>').join("")||note("Заявок пока нет"));
+}
+function questionnaire(){
+  modal("Анкета профиля",form("profile",'<input type="hidden" name="public" value="'+(state.me.public?"1":"0")+'">'+
+    '<label>О себе<textarea name="about" maxlength="1000" required>'+esc(state.me.about)+'</textarea></label>'+
+    '<label>Интересы через запятую<textarea name="interests" maxlength="500" required>'+esc(state.me.interests)+'</textarea></label>'+note("Имя берётся из Telegram, группа — из настроек расписания."),"Сохранить анкету"));
+}
+function disputeForm(){
+  modal("Оспорить посещение",form("disputes",'<label>Событие<select name="item">'+state.items.filter(i=>i.kind!=="Ментор"&&i.kind!=="Клуб").map(i=>'<option value="'+i.id+'">'+esc(i.title)+'</option>').join("")+'</select></label>'+
+    input("day","Дата посещения","date",state.today)+'<label>Причина<textarea name="reason" minlength="5" maxlength="2000" required placeholder="Например: QR отсканирован, но отметка не появилась"></textarea></label>',"Отправить обращение")+
+    '<h2>Мои обращения</h2>'+state.disputes.filter(d=>d.student===state.me.id).map(d=>note(esc(d.title)+" · "+esc(d.day)+" · "+statusText(d.status))).join(""));
+}
+async function mentorSearch(){
+  const query=dialogContent.querySelector('[name="query"]').value;
+  const result=await api("mentor-match",new URLSearchParams({query}));
+  const box=dialogContent.querySelector("#mentor-results");
+  box.innerHTML=result.matches.length?result.matches.map(i=>'<article class="application card"><strong>'+esc(i.title)+'</strong><p>'+esc(i.place)+'</p><small>'+esc(i.reason)+'</small>'+btn("view:"+i.id,"Открыть профиль")+'</article>').join(""):note("Точных совпадений нет. Попробуй указать технологию или направление: Python, UX, ML, SQL.");
+}
+function customize(){
+  const s=settings();
+  const moduleLabels={today:"Сегодня",events:"Афиша",opportunities:"Возможности",profile:"Профиль",mentors:"Менторы",people:"Люди","Курс":"Курсы","Хакатон":"Хакатоны","Встреча":"Встречи"};
+  const rows=s.navOrder.map((id,n)=>'<div class="custom-row"><strong>'+moduleLabels[id]+'</strong><span>'+btn("move:"+id,"←")+btn("move-back:"+id,"→")+btn("hide:"+id,s.hidden.includes(id)?"Показать":"Скрыть")+'</span></div>').join("");
+  const extras=["mentors","people","Курс","Хакатон","Встреча"].map(id=>'<div class="custom-row"><strong>'+moduleLabels[id]+'</strong>'+btn("hide:"+id,s.hidden.includes(id)?"Показать":"Скрыть")+'</div>').join("");
+  const option=(name,value,label,selected,locked=false)=>'<option value="'+value+'" '+(selected===value?"selected":"")+(locked?' disabled':'')+'>'+label+(locked?' · заблокировано':'')+'</option>';
+  modal("Персонализация",note("Настройки сохраняются в профиле и применяются после перезапуска. Нельзя скрыть все основные разделы.")+
+    form("profile",'<input type="hidden" name="about" value="'+esc(state.me.about)+'"><input type="hidden" name="interests" value="'+esc(state.me.interests)+'"><input type="hidden" name="public" value="'+(state.me.public?"1":"0")+'"><input type="hidden" name="settings" id="settings-json">'+
+      '<label>Тема<select name="theme"><option value="dark" '+(s.theme==="dark"?"selected":"")+'>Тёмная</option><option value="light" '+(s.theme==="light"?"selected":"")+'>Светлая</option></select></label>'+
+      '<label>Акцентный цвет<input type="color" name="accent" value="'+esc(s.accent)+'"></label>'+
+      '<label>Обои<select name="wallpaper">'+option("wallpaper","grid","Сетка",s.wallpaper)+option("wallpaper","plain","Однотонные",s.wallpaper)+option("wallpaper","dots","Точки",s.wallpaper)+option("wallpaper","champion","Чемпионские",s.wallpaper,!state.rewards.includes("wallpaper:champion"))+'</select></label>'+
+      '<label>Баннер профиля<select name="banner">'+option("banner","default","Минималистичный",s.banner)+option("banner","hackathon-gold","Золото хакатона",s.banner,!state.rewards.includes("banner:hackathon-gold"))+'</select></label>',"Применить оформление")+
+    '<h2>Порядок основных разделов</h2>'+rows+'<h2>Дополнительные модули</h2>'+extras);
+}
+async function updateSettings(next){
+  const body=new FormData();
+  for(const field of ["about","interests"])body.set(field,state.me[field]);
+  body.set("public",state.me.public?"1":"0");body.set("settings",JSON.stringify(next));
+  await api("profile",body);state.me.settings=next;applySettings();customize();
+}
 function admin(){
-  modal("Управление",btn("launch","Запустить курс или интенсив","primary")+btn("edit","Создать карточку")+cards(state.items)+"<h2>Группы ИКН</h2>"+template+
+  const requests=state.achievements.filter(a=>a.status==="pending").map(a=>'<article class="application card"><strong>'+esc(a.title)+'</strong><p>'+esc(a.name)+' · '+esc(a.description)+'</p>'+btn("achievement-file:"+a.id,"Файл")+btn("review-achievement:"+a.id,"Одобрить","primary")+btn("reject-achievement:"+a.id,"Отклонить")+'</article>').join("");
+  const disputes=state.disputes.filter(d=>d.status==="pending").map(d=>'<article class="application card"><strong>'+esc(d.title)+' · '+esc(d.day)+'</strong><p>'+esc(d.name)+' · '+esc(d.reason)+'</p>'+btn("review-dispute:"+d.id,"Одобрить и отметить","primary")+btn("reject-dispute:"+d.id,"Отклонить")+'</article>').join("");
+  const feedback=state.feedback.map(f=>'<article class="application card"><strong>'+(f.kind==="bug"?"Ошибка":"Идея")+' · '+esc(f.name)+'</strong><p>'+esc(f.message)+'</p></article>').join("");
+  modal("Управление",'<h2>Заявки на достижения</h2>'+(requests||note("Новых заявок нет"))+'<h2>Оспаривание посещений</h2>'+(disputes||note("Новых обращений нет"))+'<h2>Обратная связь</h2>'+(feedback||note("Сообщений пока нет"))+
+    '<h2>Контент</h2>'+btn("launch","Запустить курс или интенсив","primary")+btn("edit","Создать карточку")+cards(state.items)+"<h2>Группы факультетов</h2>"+template+
     form("schedule",input("name","Название группы · совпадение заменит расписание")+upload(".csv"),"Сохранить группу"));
 }
 async function save(path,body,message="Сохранено"){
@@ -576,6 +633,36 @@ async function act(action){
     case "courseVisits": return visits(true);
     case "bookings": return modal("Мои записи",cards(state.items.filter(i=>i.joined&&!["Курс","Клуб"].includes(i.kind))));
     case "services": return modal("Сервисы",'<div class="buttons"><a href="https://newlms.misis.ru/my/">Moodle ↗</a><a href="https://misis.ru/">МИСИС ↗</a><a href="https://itatmisis.ru/">ITAM ↗</a></div>');
+    case "achievement": return achievementForm();
+    case "applications": return applications();
+    case "questionnaire": return questionnaire();
+    case "dispute": return disputeForm();
+    case "customize": return customize();
+    case "person":{
+      const p=state.people.find(p=>p.id===Number(key));
+      return modal(p.name,'<p class="eyebrow">'+esc(p.grp||"Студент МИСИС")+'</p><p class="body">'+esc(p.about)+'</p><div class="tags">'+p.interests.split(",").filter(Boolean).map(t=>'<span>'+esc(t.trim())+'</span>').join("")+'</div>'+note("Уровень "+(Math.floor(p.xp/100)+1)+" · "+p.xp+" XP"));
+    }
+    case "mentor-match": return modal("Подбор ментора",'<label>Чему хотите научиться или с чем нужна помощь?<textarea name="query" minlength="3" maxlength="1000" placeholder="Например: хочу собрать backend на Python и подготовиться к стажировке"></textarea></label>'+btn("mentor-search","Подобрать","primary")+note("Подбор по совпадению технологий и направлений, без ИИ.")+'<div id="mentor-results"></div>');
+    case "mentor-search": return mentorSearch();
+    case "achievement-file":{
+      const a=document.createElement("a");a.href=await api("achievement-file/"+key,null,true);
+      a.download=state.achievements.find(x=>x.id===Number(key)).filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);return;
+    }
+    case "review-achievement": body.set("status","approved");return save("admin/review-achievement/"+key,body,"Достижение подтверждено, награды выданы");
+    case "reject-achievement": body.set("status","rejected");return save("admin/review-achievement/"+key,body,"Заявка отклонена");
+    case "review-dispute": body.set("status","approved");return save("admin/review-dispute/"+key,body,"Посещение добавлено");
+    case "reject-dispute": body.set("status","rejected");return save("admin/review-dispute/"+key,body,"Обращение отклонено");
+    case "hide":{
+      const next=structuredClone(settings());
+      next.hidden=next.hidden.includes(key)?next.hidden.filter(x=>x!==key):[...next.hidden,key];
+      return updateSettings(next);
+    }
+    case "move":
+    case "move-back":{
+      const next=structuredClone(settings()),from=next.navOrder.indexOf(key),to=from+(cmd==="move"?-1:1);
+      if(to>=0&&to<next.navOrder.length)[next.navOrder[from],next.navOrder[to]]=[next.navOrder[to],next.navOrder[from]];
+      return updateSettings(next);
+    }
     case "reload": return load();
     case "view": return detail(findItem(key));
     case "admin": return admin();
@@ -620,7 +707,14 @@ document.addEventListener("submit",async e=>{
   if(!f.dataset.api)return;
   e.preventDefault();
   f.querySelector("button").disabled=true;
-  try{await save(f.dataset.api,new FormData(f),f.dataset.api==="check"?"Посещение отмечено":"Сохранено");}
+  try{
+    if(f.querySelector("#settings-json")){
+      const next=structuredClone(settings());
+      for(const key of ["theme","accent","wallpaper","banner"])next[key]=f.elements[key].value;
+      f.elements.settings.value=JSON.stringify(next);
+    }
+    await save(f.dataset.api,new FormData(f),f.dataset.api==="check"?"Посещение отмечено":"Сохранено");
+  }
   catch(err){error(err);}
   finally{f.querySelector("button").disabled=false;}
 });

@@ -114,6 +114,57 @@ class Tests(unittest.TestCase):
             bot.handle({'chat':{'type':'private'},'from':{'id':5},'photo':[{'file_id':'a'}]},'https://example.org')
             self.assertIn('✓',tg.call_args.kwargs['text'])
 
+    def test_profile_privacy_and_settings(self):
+        self.assertNotIn(5,[p['id'] for p in self.state()['people']])
+        data={'about':'Backend','interests':'Python, SQL','public':'1'}
+        self.assertEqual(self.client.post('/api/profile',headers=self.student,data=data).status_code,200)
+        self.assertIn(5,[p['id'] for p in self.state()['people']])
+        data.update(public='0',settings=json.dumps({'theme':'light','accent':'#112233','wallpaper':'champion'}))
+        self.assertEqual(self.client.post('/api/profile',headers=self.student,data=data).status_code,403)
+        data['settings']=json.dumps({'theme':'light','accent':'#112233','wallpaper':'dots','navOrder':['profile','today'],'hidden':['Хакатон']})
+        self.assertEqual(self.client.post('/api/profile',headers=self.student,data=data).status_code,200)
+        me=self.state()['me']
+        self.assertEqual(me['settings']['theme'],'light')
+        self.assertEqual(me['settings']['navOrder'],['profile','today','events','opportunities'])
+        self.assertFalse(me['public'])
+
+    def test_achievements_rewards_and_file_access(self):
+        response=self.client.post('/api/achievements',headers=self.student,data={
+            'kind':'hackathon_win','title':'Первое место','description':'ITAM Hack','file':(io.BytesIO(b'proof'),'proof.pdf')})
+        self.assertEqual(response.status_code,200)
+        key=response.json['id']
+        self.assertEqual(self.client.get(f'/api/achievement-file/{key}',headers=self.headers(10)).status_code,404)
+        self.assertEqual(self.client.get(f'/api/achievement-file/{key}',headers=self.admin).data,b'proof')
+        self.assertEqual(self.client.post(f'/api/admin/review-achievement/{key}',headers=self.student).status_code,403)
+        self.assertEqual(self.client.post(f'/api/admin/review-achievement/{key}',headers=self.admin,data={'status':'approved'}).status_code,200)
+        state=self.state()
+        self.assertEqual(state['me']['xp'],100)
+        self.assertEqual(state['me']['level'],2)
+        self.assertIn('wallpaper:champion',state['rewards'])
+        self.assertIn('banner:hackathon-gold',state['rewards'])
+        self.assertEqual(self.client.post(f'/api/admin/review-achievement/{key}',headers=self.admin,data={'status':'approved'}).status_code,409)
+
+    def test_feedback_dispute_and_mentor_match(self):
+        self.assertEqual(self.client.post('/api/feedback',headers=self.student,data={'kind':'idea','message':'Добавить фильтр'}).status_code,200)
+        self.assertEqual(self.client.post('/api/disputes',headers=self.student,data={'item':3,'day':s.now().date().isoformat(),'reason':'QR был, отметки нет'}).status_code,200)
+        admin_state=self.client.get('/api/state',headers=self.admin).json
+        self.assertEqual(admin_state['feedback'][0]['message'],'Добавить фильтр')
+        key=admin_state['disputes'][0]['id']
+        self.assertEqual(self.client.post(f'/api/admin/review-dispute/{key}',headers=self.admin,data={'status':'approved'}).status_code,200)
+        item=next(i for i in self.state()['items'] if i['id']==3)
+        self.assertEqual(item['visits'],[s.now().date().isoformat()])
+        matches=self.client.post('/api/mentor-match',headers=self.student,data={'query':'Хочу изучить Python backend'}).json['matches']
+        self.assertTrue(matches)
+        self.assertEqual(matches[0]['title'],'Алекс')
+        self.assertIn('python',matches[0]['reason'].lower())
+
+    def test_course_qr_only_on_lesson_day(self):
+        start=s.datetime.fromisoformat(next(i for i in self.state()['items'] if i['id']==1)['start'])
+        with patch.object(s,'now',return_value=start+s.timedelta(days=1)):
+            self.assertEqual(self.client.post('/api/admin/qr/1',headers=self.admin).status_code,409)
+        with patch.object(s,'now',return_value=start):
+            self.assertEqual(self.client.post('/api/admin/qr/1',headers=self.admin).status_code,200)
+
 class NewsTests(unittest.TestCase):
     def test_refresh_delay_survives_restart(self):
         import news

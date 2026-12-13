@@ -60,11 +60,16 @@ def setup():
     CREATE TABLE IF NOT EXISTS files(id INTEGER PRIMARY KEY,item INTEGER REFERENCES items,title TEXT,opens TEXT,filename TEXT,data BLOB);
     CREATE TABLE IF NOT EXISTS codes(item INTEGER PRIMARY KEY REFERENCES items,code TEXT UNIQUE,expires INTEGER,day TEXT);
     CREATE TABLE IF NOT EXISTS visits(item INTEGER REFERENCES items,id INTEGER REFERENCES students,day TEXT,PRIMARY KEY(item,id,day));
+    CREATE TABLE IF NOT EXISTS profiles(id INTEGER PRIMARY KEY REFERENCES students,about TEXT DEFAULT '',interests TEXT DEFAULT '',public INTEGER DEFAULT 0,settings TEXT DEFAULT '{}',xp INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS achievements(id INTEGER PRIMARY KEY,student INTEGER REFERENCES students,kind TEXT,title TEXT,description TEXT,status TEXT DEFAULT 'pending',filename TEXT,data BLOB,created TEXT,reviewed TEXT);
+    CREATE TABLE IF NOT EXISTS rewards(student INTEGER REFERENCES students,reward TEXT,PRIMARY KEY(student,reward));
+    CREATE TABLE IF NOT EXISTS feedback(id INTEGER PRIMARY KEY,student INTEGER REFERENCES students,kind TEXT,message TEXT,created TEXT);
+    CREATE TABLE IF NOT EXISTS disputes(id INTEGER PRIMARY KEY,student INTEGER REFERENCES students,item INTEGER REFERENCES items,day TEXT,reason TEXT,status TEXT DEFAULT 'pending',created TEXT,reviewed TEXT);
     """)
     if DEMO and not db.execute('select 1 from items').fetchone():
         template = (ROOT / 'itam-mini-app/schedule.csv').read_text('utf-8-sig')
-        for n in (1, 2):
-            db.execute('insert into groupset values(?,?)', (f'ИКН-0{n} · демо', json.dumps(parse_csv(template.replace('Б-204',f'Б-20{n}')))))
+        for n, group in enumerate(('ИКН-01 · демо','ИНМ-01 · демо'), 1):
+            db.execute('insert into groupset values(?,?)', (group, json.dumps(parse_csv(template.replace('Б-204',f'Б-20{n}')))))
         for kind, title, body, place, days in [
             ('Курс','Алгоритмы с нуля','Разберём поиск и сортировку на Python. Возьми ноутбук.','Б-204',1),
             ('Хакатон','ITAM Hack','Знакомство с кейсами и формирование команд.','Точка кипения',2),
@@ -104,6 +109,12 @@ def setup():
             case when exists(select 1 from courses where item=c.id) then 'csv' else 'weekly' end,'19:30'
             from items c, items club where c.id=1 and c.title='Алгоритмы с нуля'
             and club.kind='Клуб' and club.contact='hack_misis'""")
+        for uid, name, group, about, interests in [
+            (101,'Лера','ИКН-01 · демо','Собираю интерфейсы и ищу команду на хакатон.','Frontend, React, дизайн'),
+            (102,'Тимур','ИНМ-01 · демо','Люблю алгоритмы и помогаю готовиться к контестам.','C++, алгоритмы, олимпиады'),
+            (103,'Ника','ЭУП-01 · демо','Исследую данные и продуктовые гипотезы.','SQL, аналитика, продукт')]:
+            db.execute('insert or ignore into students(id,name,grp) values(?,?,?)',(uid,name,group))
+            db.execute('insert or ignore into profiles(id,about,interests,public) values(?,?,?,1)',(uid,about,interests))
     db.close()
 
 
@@ -150,7 +161,7 @@ def auth():
     if DEMO:
         if request.host.split(':')[0] not in ('localhost','127.0.0.1') or request.headers.get('X-ITAM')!='1' or request.headers.get('X-Forwarded-For'):
             abort(403)
-        g.uid, name = 1,'Студент ИКН'
+        g.uid, name = 1,'Студент МИСИС'
     else:
         g.uid, name = identity(request.headers.get('X-Telegram-Init-Data',''))
     g.admin = DEMO or str(g.uid) in ADMINS
@@ -159,6 +170,7 @@ def auth():
     g.db = connect()
     g.db.execute('begin immediate')
     g.db.execute('insert into students(id,name) values(?,?) on conflict(id) do update set name=excluded.name',(g.uid,name))
+    g.db.execute('insert or ignore into profiles(id) values(?)',(g.uid,))
 
 
 @app.after_request
@@ -228,7 +240,179 @@ def state():
         if g.admin:
             item['people'] = [dict(p) for p in g.db.execute("""select s.id,s.name,(select group_concat(day) from visits where item=m.item and id=s.id) as days
                 from members m join students s on s.id=m.id where m.item=?""",(key,))]
-    return jsonify(me=me,groups=groups,items=items,lessons=lessons,admin=g.admin,demo=DEMO,today=now().date().isoformat())
+    profile = dict(g.db.execute('select about,interests,public,settings,xp from profiles where id=?',(g.uid,)).fetchone())
+    profile['settings'] = clean_settings(profile['settings'])
+    profile['public'] = bool(profile['public'])
+    me.update(profile)
+    me['level'] = me['xp'] // 100 + 1
+    achievements = [dict(r) for r in g.db.execute("""select a.id,a.student,s.name,a.kind,a.title,a.description,a.status,a.filename,a.created
+        from achievements a join students s on s.id=a.student where a.student=? or ? order by a.id desc""",(g.uid,g.admin))]
+    disputes = [dict(r) for r in g.db.execute("""select d.id,d.student,s.name,i.title,d.day,d.reason,d.status,d.created
+        from disputes d join students s on s.id=d.student join items i on i.id=d.item where d.student=? or ? order by d.id desc""",(g.uid,g.admin))]
+    people = [dict(r) for r in g.db.execute("""select s.id,s.name,s.grp,p.about,p.interests,p.xp
+        from profiles p join students s on s.id=p.id where p.public=1 order by s.name""")]
+    rewards = [r[0] for r in g.db.execute('select reward from rewards where student=?',(g.uid,))]
+    feedback = [dict(r) for r in g.db.execute("""select f.id,s.name,f.kind,f.message,f.created from feedback f
+        join students s on s.id=f.student order by f.id desc""")] if g.admin else []
+    return jsonify(me=me,groups=groups,items=items,lessons=lessons,admin=g.admin,demo=DEMO,today=now().date().isoformat(),
+                   achievements=achievements,disputes=disputes,people=people,rewards=rewards,feedback=feedback)
+
+
+DEFAULT_SETTINGS = {'navOrder':['today','events','opportunities','profile'],'hidden':[],'theme':'dark',
+                    'accent':'#A398FF','wallpaper':'grid','banner':'default'}
+REWARD_ASSETS = {'wallpaper:champion','banner:hackathon-gold'}
+
+
+def clean_settings(raw):
+    try:
+        value = json.loads(raw) if isinstance(raw,str) else raw
+        if not isinstance(value,dict):
+            raise ValueError
+        result = dict(DEFAULT_SETTINGS)
+        order = value.get('navOrder',[])
+        result['navOrder'] = [x for x in order if x in DEFAULT_SETTINGS['navOrder']]
+        result['navOrder'] += [x for x in DEFAULT_SETTINGS['navOrder'] if x not in result['navOrder']]
+        result['hidden'] = [x for x in value.get('hidden',[]) if x in ('today','events','opportunities','profile','mentors','people','Курс','Хакатон','Встреча')]
+        if len([x for x in result['navOrder'] if x not in result['hidden']]) < 1:
+            result['hidden'] = []
+        if value.get('theme') in ('dark','light'):
+            result['theme'] = value['theme']
+        if re.fullmatch(r'#[0-9A-Fa-f]{6}',str(value.get('accent',''))):
+            result['accent'] = value['accent'].upper()
+        if value.get('wallpaper') in ('grid','plain','dots','champion'):
+            result['wallpaper'] = value['wallpaper']
+        if value.get('banner') in ('default','hackathon-gold'):
+            result['banner'] = value['banner']
+        return result
+    except (TypeError,ValueError,json.JSONDecodeError):
+        return dict(DEFAULT_SETTINGS)
+
+
+@app.post('/api/profile')
+def save_profile():
+    about = request.form.get('about','').strip()
+    interests = request.form.get('interests','').strip()
+    if len(about)>1000 or len(interests)>500:
+        abort(422,'Сократи описание до 1000 и интересы до 500 символов')
+    current = g.db.execute('select settings from profiles where id=?',(g.uid,)).fetchone()[0]
+    if 'settings' in request.form:
+        settings = clean_settings(request.form['settings'])
+        owned = {r[0] for r in g.db.execute('select reward from rewards where student=?',(g.uid,))}
+        if settings['wallpaper']=='champion' and 'wallpaper:champion' not in owned:
+            abort(403,'Эти обои ещё не открыты')
+        if settings['banner']=='hackathon-gold' and 'banner:hackathon-gold' not in owned:
+            abort(403,'Этот баннер ещё не открыт')
+    else:
+        settings = clean_settings(current)
+    g.db.execute('update profiles set about=?,interests=?,public=?,settings=? where id=?',
+                 (about,interests,int(request.form.get('public')=='1'),json.dumps(settings),g.uid))
+    return jsonify(ok=True)
+
+
+@app.post('/api/achievements')
+def achievement():
+    kind = request.form.get('kind','other')
+    title = request.form.get('title','').strip()
+    description = request.form.get('description','').strip()
+    if kind not in ('hackathon_win','transfer','other') or not title or len(title)>200 or len(description)>2000:
+        abort(422,'Проверь тип, название и описание достижения')
+    upload = request.files.get('file')
+    if not upload or not upload.filename:
+        abort(422,'Приложи подтверждающий файл')
+    if Path(upload.filename).suffix.lower() not in ('.pdf','.png','.jpg','.jpeg','.zip'):
+        abort(422,'Поддерживаются PDF, PNG, JPG и ZIP')
+    data = upload.read(5*1024**2+1)
+    if len(data)>5*1024**2:
+        abort(422,'Файл должен быть до 5 МБ')
+    key = g.db.execute('insert into achievements(student,kind,title,description,filename,data,created) values(?,?,?,?,?,?,?)',
+        (g.uid,kind,title,description,Path(upload.filename).name,data,now().isoformat())).lastrowid
+    return jsonify(ok=True,id=key)
+
+
+@app.get('/api/achievement-file/<int:key>')
+def achievement_file(key):
+    row = g.db.execute('select * from achievements where id=? and (student=? or ?)',(key,g.uid,g.admin)).fetchone()
+    if not row:
+        abort(404)
+    return send_file(io.BytesIO(row['data']),download_name=row['filename'],as_attachment=True,mimetype='application/octet-stream')
+
+
+@app.post('/api/admin/review-achievement/<int:key>')
+def review_achievement(key):
+    status = request.form.get('status')
+    if status not in ('approved','rejected'):
+        abort(422)
+    row = g.db.execute('select * from achievements where id=?',(key,)).fetchone()
+    if not row or row['status']!='pending':
+        abort(409,'Заявка уже рассмотрена')
+    g.db.execute('update achievements set status=?,reviewed=? where id=?',(status,now().isoformat(),key))
+    if status=='approved':
+        winner = row['kind']=='hackathon_win'
+        g.db.execute('update profiles set xp=xp+? where id=?',(100 if winner else 50,row['student']))
+        rewards = ['badge:achievement']
+        if winner:
+            rewards += ['badge:hackathon-winner','wallpaper:champion','banner:hackathon-gold']
+        for reward in rewards:
+            g.db.execute('insert or ignore into rewards values(?,?)',(row['student'],reward))
+    return jsonify(ok=True)
+
+
+@app.post('/api/feedback')
+def feedback():
+    kind = request.form.get('kind')
+    message = request.form.get('message','').strip()
+    if kind not in ('idea','bug') or not 3<=len(message)<=4000:
+        abort(422,'Напиши сообщение от 3 до 4000 символов')
+    g.db.execute('insert into feedback(student,kind,message,created) values(?,?,?,?)',(g.uid,kind,message,now().isoformat()))
+    return jsonify(ok=True)
+
+
+@app.post('/api/disputes')
+def dispute():
+    key = int(request.form.get('item') or 0)
+    get_item(key)
+    day = request.form.get('day','')
+    reason = request.form.get('reason','').strip()
+    try:
+        day = date.fromisoformat(day).isoformat()
+    except ValueError:
+        abort(422,'Укажи корректную дату посещения')
+    if not 5<=len(reason)<=2000:
+        abort(422,'Опиши проблему подробнее: от 5 до 2000 символов')
+    key = g.db.execute('insert into disputes(student,item,day,reason,created) values(?,?,?,?,?)',
+                       (g.uid,key,day,reason,now().isoformat())).lastrowid
+    return jsonify(ok=True,id=key)
+
+
+@app.post('/api/admin/review-dispute/<int:key>')
+def review_dispute(key):
+    status = request.form.get('status')
+    if status not in ('approved','rejected'):
+        abort(422)
+    row = g.db.execute('select * from disputes where id=?',(key,)).fetchone()
+    if not row or row['status']!='pending':
+        abort(409,'Обращение уже рассмотрено')
+    g.db.execute('update disputes set status=?,reviewed=? where id=?',(status,now().isoformat(),key))
+    if status=='approved':
+        g.db.execute('insert or ignore into visits values(?,?,?)',(row['item'],row['student'],row['day']))
+    return jsonify(ok=True)
+
+
+@app.post('/api/mentor-match')
+def mentor_match():
+    query = request.form.get('query','').strip().lower()
+    if not 3<=len(query)<=1000:
+        abort(422,'Опиши запрос хотя бы в трёх символах')
+    stop = {'или','для','как','что','это','мне','мой','моя','свой','хочу','нужен','нужна','помочь','разобраться','подобрать'}
+    words = {w for w in re.findall(r'[a-zA-Zа-яА-ЯёЁ+#]{3,}',query) if w not in stop}
+    scored = []
+    for row in g.db.execute("select id,title,body,place from items where kind='Ментор'"):
+        text = ' '.join((row['title'],row['body'],row['place'])).lower()
+        hits = sorted(w for w in words if w in text)
+        if hits:
+            scored.append((len(hits),dict(row),hits))
+    scored.sort(key=lambda x:(-x[0],x[1]['title']))
+    return jsonify(matches=[{**item,'reason':'Совпадение: '+', '.join(hits)} for _,item,hits in scored[:3]])
 
 
 @app.post('/api/schedule')
@@ -419,9 +603,23 @@ def issue(key):
     item = get_item(key)
     day = now().date().isoformat()
     if item['kind']=='Курс':
-        term=g.db.execute('select ends from terms where item=?',(key,)).fetchone()
+        term=g.db.execute('select ends,repeat from terms where item=?',(key,)).fetchone()
         if term and not item['start'][:10]<=day<=term['ends']:
             abort(409,'QR доступен только в период курса')
+        if term:
+            current = date.fromisoformat(day)
+            if term['repeat']=='weekly':
+                lesson_day = current.weekday()==datetime.fromisoformat(item['start']).weekday()
+            elif term['repeat']=='csv':
+                timetable = g.db.execute('select lessons from courses where item=?',(key,)).fetchone()
+                lessons = json.loads(timetable[0]) if timetable else []
+                week = 'нижняя' if ((current-date(2026,8,31)).days//7)%2 else 'верхняя'
+                weekday = 'Пн Вт Ср Чт Пт Сб Вс'.split()[current.weekday()]
+                lesson_day = any(row[0] in (week,'обе') and row[1]==weekday for row in lessons)
+            else:
+                lesson_day = True
+            if not lesson_day:
+                abort(409,'Сегодня нет занятия по расписанию курса')
     if item['kind']=='Ментор' or (item['kind']!='Курс' and item['start'][:10]!=day):
         abort(409,'Открой QR в день занятия')
     code = 'itam-'+secrets.token_urlsafe(24)
