@@ -68,6 +68,7 @@ const tg = window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
 const headers = {"X-ITAM":"1","X-Telegram-Init-Data":tg?.initData || ""};
+if(sessionStorage.getItem("demoRole")==="teacher")headers["X-Demo-Role"]="teacher";
 const days = "Пн Вт Ср Чт Пт Сб Вс".split(" ");
 let state, selected, category="Все", query="", timer, paused=matchMedia("(prefers-reduced-motion: reduce)").matches;
 const esc = v => String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
@@ -88,6 +89,7 @@ const courseLabel = i => (i.format||"Регулярный курс")+(i.club?" �
 function modal(title,html){
   dialogTitle.textContent=title;
   dialogContent.innerHTML=html;
+  photos(dialogContent);
   if(!dialog.open) dialog.showModal();
   dialog.scrollTop=0;
 }
@@ -105,14 +107,19 @@ async function api(path,body,binary=false){
 async function load(){
   try{
     state=await api("state");
+    state.retryAt=Date.now()+state.me.refreshWait*1000;
     selected ||= state.today;
     if(settings().hidden.includes(category))category="Все";
     applySettings();
     render();
   }catch(e){screen.innerHTML=note(esc(e.message))+btn("reload","Повторить");}
 }
+function courseCover(i){
+  const art=/c\+\+/i.test(i.title)?"cpp":"graph";
+  return `<span class="course-cover ${art}">${i.photo?`<img data-photo="${i.id}" alt="">`:""}</span>`;
+}
 function card(i){
-  return btn("view:"+i.id,`<span><small>${i.kind} ${i.joined?"· Ты в списке":""} ${i.change?"· Изменения":""}</small>
+  return btn("view:"+i.id,`${i.kind==="Курс"?courseCover(i):""}<span><small>${i.kind} ${i.joined?"· Ты в списке":""} ${i.change?"· Изменения":""}</small>
     <strong>${esc(i.title)}</strong>${i.start?fmt(i.start)+" · ":""}${esc(i.place)}</span>${icon("chevron")}`,"tile");
 }
 const cards = items => items.map(card).join("")||note("Пока здесь пусто");
@@ -122,8 +129,11 @@ function mentor(i){
 }
 function photos(root){
   for(const img of root.querySelectorAll("[data-photo]")){
+    if(img.loadingPhoto)continue;
+    img.loadingPhoto=true;
     api("photo/"+img.dataset.photo,null,true).then(url=>{
       img.onload=()=>URL.revokeObjectURL(url);
+      img.onerror=()=>{URL.revokeObjectURL(url);img.remove();};
       img.src=url;
     }).catch(()=>img.remove());
   }
@@ -157,10 +167,8 @@ async function applyRewards(){
     try{root.style.setProperty("--reward-banner",`url("${await rewardURL(bannerId)}")`);}catch{}
   }
 }
-const CLUB_COVERS={hack_misis:"hack",designatmisisnow:"design",misisctf:"ctf",robolabmisis:"robolab",aiknowledgeclub:"ai","ACM MISIS":"acm","GameDev MISIS":"gamedev"};
 function clubCover(i){
-  const local=CLUB_COVERS[i.contact]||CLUB_COVERS[i.title];
-  const image=local?`<img src="/assets/clubs/${local}.jpg" alt="" loading="lazy">`:i.photo?`<img data-photo="${i.id}" alt="">`:icon(Object.hasOwn(icons,i.contact)?i.contact:"users");
+  const image=i.photo?`<img data-photo="${i.id}" alt="">`:icon(Object.hasOwn(icons,i.contact)?i.contact:"users");
   return `<span class="club-cover">${image}</span>`;
 }
 function clubCards(items){
@@ -184,7 +192,11 @@ function today(){
       if(selected>=i.start.slice(0,10)&&(!i.ends||selected<=i.ends)) addLessons(i.lessons,i);
     }else if(i.start.startsWith(selected)) rows.push([i.start.slice(11),i.title,i.place,i]);
   }
-  for(const [s,t] of me.calendar) if(s.startsWith(selected)) rows.push([s.slice(11)||"День",t,"Moodle"]);
+  const deadlines=me.deadlines.filter(([s])=>s.slice(0,10)>=today);
+  for(const [s,t] of deadlines)if(s.startsWith(selected))rows.push([s.slice(11),t,"Сдать · Moodle"]);
+  const events=moodleEvents(me);
+  for(const [s,t] of events) if(s.startsWith(selected)) rows.push([s.slice(11)||"День",t,"Moodle"]);
+  const nextEvents=events.filter(([s])=>s.slice(0,10)>=today).slice(0,3);
   const mentors=items.filter(i=>i.kind==="Ментор"&&allowedItem(i));
   const future=[];
   for(const i of mine){
@@ -210,6 +222,8 @@ function today(){
   <div class="row week">${btn("prev","‹")}${btn("today",fmt(monday)+" — "+fmt(dateAt(monday,6))+" · "+week)}${btn("next","›")}</div>
   <div class="days">${days.map((d,n)=>{let s=dateAt(monday,n);return btn("date:"+s,d+"<strong>"+Number(s.slice(-2))+"</strong>",s===selected?"chosen":"")}).join("")}</div></div>
   <div class="agenda">${rows.sort(([a],[b])=>a.localeCompare(b)).map(([a,t,p,i])=>`<button ${i?'data-do="view:'+i.id+'"':"disabled"}><time>${a}</time><span><strong>${esc(t)}</strong>${esc(p)}${i?" · ITAM":""}</span></button>`).join("")||note(state.lessons.length?"На этот день занятий нет":"Выбери группу или загрузи своё расписание. Записи ITAM появятся здесь автоматически.")}</div>
+  ${deadlines.length?"<h2>Дедлайны Moodle</h2>"+deadlines.slice(0,3).map(([s,t])=>btn("date:"+s.slice(0,10),esc(t)+" · "+fmt(s),"tile")).join(""):""}
+  ${nextEvents.length?'<div class="row"><h2>Ближайшее в Moodle</h2>'+btn("calendar","Все →")+'</div>'+nextEvents.map(([s,t])=>btn("date:"+s.slice(0,10),esc(t)+" · "+fmt(s),"tile")).join(""):""}
   ${changes.length?"<h2>Что изменилось</h2>"+cards(changes):""}
   ${upcoming?"<h2>Дальше в планах</h2>"+card(upcoming):""}
   <div class="row"><h2>Новое в ITAM</h2><a href="#events">Афиша →</a></div>
@@ -368,7 +382,7 @@ function profile() {
   const enrolled=courses.length?'<section class="enrolled"><h2>Мои курсы</h2>'+courseList(courses)+'</section>':"";
   const extras=action("Мои записи","Ближайшие мероприятия и встречи","calendar","","bookings")+
     action("Расписание",esc(me.custom?"Личное расписание":me.grp||"Выбор группы и загрузка CSV"),"calendar","","schedule")+
-    action("Календарь Moodle","Импорт событий из файла .ics","book","","calendar")+
+    action("Календарь Moodle",me.feed?(me.feed.failed?"Ошибка синхронизации · проверить":"Обновлено "+fmt(me.feed.synced)+" МСК"):"Подключить автообновление дедлайнов","book","","calendar")+
     action("Персонализация","Порядок разделов, тема, цвет, обои и баннер","compass","","customize")+
     action("Сервисы","ITAM, МИСИС и Moodle","compass","","services")+
     (state.admin?action("Управление","Заявки, обращения, события и группы","users","","admin"):"");
@@ -384,8 +398,9 @@ function profile() {
   const rewards=state.rewards.length?state.rewards.map(r=>'<span class="reward">'+esc(rewardLabel(r))+'</span>').join(""):note("Первые награды появятся после подтверждения достижения.");
   const bannerAchievement=state.achievements.find(a=>a.id===Number(achievementId(me.settings.banner)));
   const bannerText=findItem(bannerAchievement?.item)?.reward_text||"";
-  return '<div class="profile-banner '+esc(me.settings.banner)+'"><div class="profile-header"><div class="avatar" aria-hidden="true">'+esc(me.name[0])+'</div><div><p class="eyebrow">Профиль участника</p><h1>'+esc(me.name)+'</h1></div></div>'+
-    (bannerText?'<p class="reward-caption">'+esc(bannerText)+'</p>':"")+'<div class="level"><strong>Уровень '+me.level+'</strong><span>'+me.xp+' XP</span></div></div>'+activityBoard(items)+
+  return '<div class="profile-banner '+esc(me.settings.banner)+'"><div class="profile-header"><div class="avatar" aria-hidden="true">'+esc(me.name[0])+'</div><div><p class="eyebrow">'+(state.demo&&state.admin?'Преподаватель · демо':'Профиль участника')+'</p><h1>'+esc(me.name)+'</h1></div></div>'+
+    (bannerText?'<p class="reward-caption">'+esc(bannerText)+'</p>':"")+'<div class="level"><strong>Уровень '+me.level+'</strong><span>'+me.xp+' XP</span></div></div>'+
+    (state.demo?'<div class="buttons">'+btn('demo-role',state.admin?'Войти как студент':'Войти как преподаватель','secondary')+(state.admin?btn('launch','Запустить курс','primary'):'')+'</div>':'')+activityBoard(items)+
     '<section class="rewards"><h2>Награды и открытые материалы</h2><div class="reward-list">'+rewards+'</div></section>'+clubShelf()+enrolled+
     '<section class="feature card"><div class="feature-top"><span class="tile-icon">'+icon("trophy")+'</span><div><h2>Достижения и перезачёт</h2><p>Подай победу на хакатоне, результат для перезачёта или другое достижение. После проверки начисляются XP и открываются награды.</p></div></div>'+
     '<div class="buttons">'+btn("achievement",icon("plus")+"Подать достижение","primary")+btn("applications","Мои заявки","secondary")+'</div></section>'+
@@ -415,7 +430,7 @@ function countLabel(number, forms) {
 
 function courseList(items){
   return '<div class="course-list">'+items.map(i=>
-    btn("view:"+i.id,'<span class="course-tag">'+icon("book")+' '+esc(courseLabel(i))+'</span><h3>'+esc(i.title)+'</h3><p class="section-note">'+courseDates(i)+' · '+esc(i.place)+(finished(i)?" · Завершён":i.joined?" · Вы записаны":"")+'</p>',"course")
+    btn("view:"+i.id,courseCover(i)+'<span class="course-tag">'+icon("book")+' '+esc(courseLabel(i))+'</span><h3>'+esc(i.title)+'</h3><p class="section-note">'+courseDates(i)+' · '+esc(i.place)+(finished(i)?" · Завершён":i.joined?" · Вы записаны":"")+'</p>',"course")
   ).join("")+'</div>';
 }
 function renderResults(){
@@ -519,8 +534,8 @@ function render(){
   const views={today,events:catalog,opportunities:opportunitiesScreen,mentors:mentorsScreen,people:peopleScreen,profile};
   screen.className=current;
   screen.innerHTML=views[current]();
+  photos(screen);
   if(current==="profile"){
-    photos(screen);
     const activity=screen.querySelector(".activity-scroll");
     if(activity)activity.scrollLeft=activity.scrollWidth;
   }
@@ -565,9 +580,8 @@ function schedule(){
 }
 async function clubPage(i){
   const programs=state.items.filter(c=>c.club===i.id&&!finished(c));
-  const local=CLUB_COVERS[i.contact]||CLUB_COVERS[i.title];
   const adminTools=state.admin?'<h2>Управление</h2>'+btn("edit:"+i.id,"Изменить карточку")+note("Подписчики · "+i.taken)+i.people.map(p=>note(esc(p.name))).join(""):"";
-  modal(i.title,`${local?'<img class="hero" src="/assets/clubs/'+local+'.jpg" alt="">':i.photo?'<img class="hero" data-photo="'+i.id+'" alt="">':""}
+  modal(i.title,`${i.photo?'<img class="hero" data-photo="'+i.id+'" alt="">':""}
     <p class="body">${esc(i.body)}</p>
     ${i.contact?'<a href="https://t.me/'+esc(i.contact)+'" target="_blank" rel="noopener noreferrer">@'+esc(i.contact)+' ↗</a>':""}
     ${btn("follow:"+i.id,i.joined?"Отписаться":"Подписаться",i.joined?"soft":"primary")}
@@ -575,7 +589,6 @@ async function clubPage(i){
     ${programs.length?"<h2>Курсы клуба</h2>"+courseList(programs):""}
     ${state.admin?btn("launch:"+i.id,"Запустить курс клуба"):""}
     ${adminTools}<h2>Новости клуба</h2><div id="club-news">${note("Загружаем новости…")}</div>`);
-  photos(dialogContent);
   const panel=dialogContent.querySelector("#club-news");
   if(!feed)await loadFeed();
   panel.innerHTML=postCards(feed.posts.filter(p=>sources(p).some(s=>s.channel===i.contact)));
@@ -583,7 +596,7 @@ async function clubPage(i){
 function detail(i){
   if(i.kind==="Клуб")return clubPage(i);
   const mentor=i.kind==="Ментор";
-  modal(i.title,`${i.photo?`<img class="hero" data-photo="${i.id}" alt="">`:""}
+  modal(i.title,`${i.kind==="Курс"?courseCover(i):i.photo?`<img class="hero" data-photo="${i.id}" alt="">`:""}
     <small>${i.kind==="Курс"?esc(courseLabel(i)):i.kind} · ${esc(i.place)}</small>${i.start?note(courseDates(i)+" МСК"):""}
     ${i.change?note(esc(i.change)):""}<p class="body">${esc(i.body)}</p>
     ${i.repeat==="daily"?note("Ежедневно · "+i.start.slice(11)+" — "+i.finish):i.lessons.map(row=>note(esc(row.join(" · ")))).join("")}
@@ -593,7 +606,6 @@ function detail(i){
     ${i.materials.length?"<h2>Материалы</h2>"+i.materials.map(f=>btn("file:"+f.id,esc(f.title)+" · "+fmt(f.opens)+" ↓")).join(""):""}<h2>Вопрос организатору</h2>${form("feedback",`<input type="hidden" name="kind" value="question"><input type="hidden" name="item" value="${i.id}"><label>Твой вопрос<textarea name="message" minlength="3" maxlength="2000" required placeholder="Спроси о курсе или встрече"></textarea></label><label class="anon-check"><input type="checkbox" name="anonymous" value="1" checked> Анонимно</label>`,"Отправить вопрос")}${state.admin?'<h2>Управление</h2>'+btn("edit:"+i.id,"Изменить карточку")+(mentor?"":btn("qr:"+i.id,"Открыть QR на 5 минут")+note("Участники и даты посещений")+i.people.map(p=>note(esc(p.name)+" · "+p.id+" · "+esc(p.days||"нет отметок"))).join("")+
     (i.kind==="Курс"?"<h2>Занятия курса</h2>"+template+form("schedule",`<input type="hidden" name="item" value="${i.id}">`+upload(".csv"),"Заменить расписание курса"):"")+
     "<h2>Лекция или ДЗ</h2>"+form("admin/material/"+i.id,input("title","Название")+input("opens","Открыть с (МСК)","datetime-local",state.today+"T00:00")+upload(".pdf,.pptx,.docx,.txt,.zip","Файл до 15 МБ"),"Добавить материал")):""}`);
-  photos(dialogContent);
 }
 function edit(i={}){
   modal(i.id?"Редактирование":"Новая карточка",form("admin/item",`
@@ -707,8 +719,53 @@ function admin(){
     '<h2>Контент</h2>'+btn("launch","Запустить курс или интенсив","primary")+btn("edit","Создать карточку")+cards(state.items)+"<h2>Группы факультетов</h2>"+template+
     form("schedule",input("name","Название группы · совпадение заменит расписание")+upload(".csv"),"Сохранить группу"));
 }
+function moodleEvents(me){
+  const events=[...(me.feed?.events||[]),...me.calendar];
+  return [...new Map(events.map(row=>[JSON.stringify(row),row])).values()].sort(([a],[b])=>a.localeCompare(b));
+}
+function moodleCalendar(){
+  const me=state.me, feed=me.feed;
+  const feedForm=(action,label,fields="")=>form("calendar/feed",`<input type="hidden" name="action" value="${action}">`+fields,label);
+  const connect=note("1. Войди в Moodle и выбери «Экспорт календаря».")+
+    '<a href="https://newlms.misis.ru/calendar/export.php" target="_blank" rel="noopener noreferrer">Открыть экспорт в Moodle ↗</a>'+
+    note("2. Выбери события курсов и период «Недавние и предстоящие». Нажми «Получить URL календаря».")+
+    note("3. Вставь ссылку ниже. Она даёт доступ к календарю. Сервер сохранит её в зашифрованном виде. Не отправляй её в чат.")+
+    (state.demo?note("Демо общее для всех пользователей этого компьютера. После проверки отключи подписку."):"")+
+    feedForm("connect",feed?"Заменить подписку":"Подключить календарь",'<label>Персональная ссылка<input type="password" name="url" maxlength="4096" required autocomplete="off" placeholder="https://newlms.misis.ru/calendar/…"></label>');
+  const upcoming=moodleEvents(me).filter(([s])=>s.slice(0,10)>=state.today);
+  modal("Календарь Moodle",'<h2>Каждый день в 06:00 МСК</h2>'+
+    note("Первое обновление сразу после подключения. Вручную можно обновлять раз в 5 минут.")+
+    (feed?note("Последняя синхронизация · "+fmt(feed.synced)+" МСК")+
+      (feed.failed?note("Не удалось обновить календарь. Показываем прошлые события. Повторим в 06:00 МСК."):"")+
+      feedForm("refresh","Обновить сейчас")+
+      '<details><summary>Изменить подключение</summary>'+connect+feedForm("disconnect","Отключить и удалить подписку")+'</details>':connect)+
+    ((feed||me.calendar.length)?'<h2>Предстоящие события</h2>'+(upcoming.map(([s,t])=>note(fmt(s)+" · "+esc(t))).join("")||note("На выбранный период событий нет")):"")+
+    '<details><summary>Разовый импорт файла .ics</summary>'+form("calendar",upload(".ics"),"Импортировать")+
+    (me.calendar.length?form("calendar","","Очистить файл"):"")+'</details>'+
+    '<details><summary>Разовый импорт по токену API</summary>'+note("Только если у тебя уже есть личный токен веб-сервиса. Пароль Moodle сюда вводить нельзя.")+
+    form("moodle",'<input type="password" name="token" autocomplete="off" required minlength="32" maxlength="32" placeholder="Токен Moodle">',"Обновить дедлайны")+
+    me.deadlines.map(([s,t])=>note(fmt(s)+" · "+esc(t))).join("")+
+    (me.deadlines.length?form("moodle",'<input type="hidden" name="clear" value="1">',"Убрать дедлайны"):"")+'</details>');
+  updateFeedButtons();
+}
+let feedTimer;
+function updateFeedButtons(){
+  clearTimeout(feedTimer);
+  if(!dialog.open)return;
+  const seconds=Math.max(0,Math.ceil((state.retryAt-Date.now())/1000));
+  for(const field of dialogContent.querySelectorAll('form[data-api="calendar/feed"] [name="action"]')){
+    if(field.value==="disconnect")continue;
+    const button=field.form.querySelector("button");
+    button.dataset.label ||= button.textContent;
+    button.disabled=seconds>0;
+    button.textContent=button.dataset.label+(seconds?" · "+Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0"):"");
+  }
+  if(seconds)feedTimer=setTimeout(updateFeedButtons,1000);
+}
 async function save(path,body,message="Сохранено"){
-  await api(path,body);
+  const result=await api(path,body);
+  if(path==="calendar/feed")message=result.count==null?"Подписка отключена":"Событий в календаре · "+result.count;
+  if(path==="moodle"&&!body.has("clear"))message="Дедлайнов Moodle найдено · "+result.count;
   dialog.close();
   await load();
   toast(message);
@@ -725,11 +782,17 @@ async function act(action){
   const [cmd,key]=action.split(":");
   const body=new FormData();
   switch(cmd){
+    case "demo-role":
+      if(!state.demo)return;
+      if(state.admin)sessionStorage.removeItem("demoRole");
+      else sessionStorage.setItem("demoRole","teacher");
+      location.reload();
+      return;
     case "article": return article(key);
     case "feed": return loadFeed();
     case "tag": tag=key;document.getElementById("list").innerHTML=results();return;
     case "section": following=key==="following";section=following?"news":key;category="Все";query="";tag="";break;
-    case "clubs": modal("Клубы ITAM",clubCards(clubs()));photos(dialogContent);return;
+    case "clubs": modal("Клубы ITAM",clubCards(clubs()));return;
     case "follow":{
       const club=findItem(key);
       if(club.joined)body.set("cancel","1");
@@ -777,7 +840,7 @@ async function act(action){
     case "edit": return edit(findItem(key));
     case "launch": return edit({kind:"Курс",club:Number(key)||null});
     case "schedule": return schedule();
-    case "calendar": return modal("Календарь Moodle",note("Экспортируй календарь из Moodle в .ics. Импорт заменит предыдущие события. Для обновления загрузи файл снова.")+form("calendar",upload(".ics"),"Импортировать")+(state.me.calendar.length?form("calendar","","Очистить"):""));
+    case "calendar": return moodleCalendar();
     case "cancel": body.set("cancel","1");return save("join/"+key,body,"Запись отменена");
     case "join":{
       const item=findItem(key),hidden=settings().hidden.includes(item.kind)||(item.kind==="Ментор"&&settings().hidden.includes("mentors"));
@@ -848,18 +911,27 @@ document.addEventListener("submit",async e=>{
     }
     await save(f.dataset.api,new FormData(f),f.dataset.api==="check"?"Посещение отмечено":"Сохранено");
   }
-  catch(err){error(err);}
-  finally{f.querySelector("button").disabled=false;}
+  catch(err){
+    if(f.dataset.api==="calendar/feed")await load();
+    error(err);
+  }
+  finally{
+    f.querySelector("button").disabled=false;
+    if(f.dataset.api==="calendar/feed")updateFeedButtons();
+  }
 });
 document.addEventListener("input",e=>{
   if(e.target.id==="query"){
     query=e.target.value;
-    if(page()==="events")document.getElementById("list").innerHTML=results();
+    if(page()==="events"){const list=document.getElementById("list");list.innerHTML=results();photos(list);}
   }
 });
 window.onhashchange=()=>{
   dialog.close();category="Все";query="";selected=null;window.scrollTo(0,0);load();
 };
+setInterval(()=>{
+  if(state?.me.feed&&!document.hidden&&!dialog.open&&page()==="today")load();
+},300000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!dialog.open&&!screen.querySelector("#message")?.value)load();});
 checkIn.innerHTML=icon("qr");
 checkIn.onclick=()=>modal("Отметить посещение",(tg?.isVersionAtLeast("6.4")?btn("scan","Сканировать QR","primary"):"")+note("Загрузи фото QR с занятия или отправь его боту в личку.")+form("check",upload("image/*","Фото QR"),"Отметиться"));

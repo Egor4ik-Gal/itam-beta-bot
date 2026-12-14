@@ -1,4 +1,5 @@
 import os
+from unittest.mock import patch
 import threading
 import tempfile
 from pathlib import Path
@@ -26,9 +27,9 @@ with sync_playwright() as pw:
     page.locator('form[data-api="schedule"] button').first.click()
     page.wait_for_selector('dialog',state='hidden')
     page.wait_for_selector('#toast:empty',state='attached',timeout=5000)
-    page.screenshot(path='.preview.png',full_page=True)
     page.locator('a[href="#opportunities"]').click()
     page.wait_for_selector('.course-list')
+    assert page.locator('.course-cover').count() >= 2
     page.locator('.subnav a[href="#mentors"]').click()
     page.wait_for_selector('.callout')
     page.locator('.subnav a[href="#people"]').click()
@@ -38,20 +39,39 @@ with sync_playwright() as pw:
     click('view:3')
     click('join:3')
     page.wait_for_selector('dialog',state='hidden')
-    page.reload()
+    page.locator('a[href="#profile"]').click()
+    click('demo-role')
+    page.locator('[data-do="admin"]').wait_for()
+    page.locator('a[href="#opportunities"]').click()
     click('view:3')
     click('qr:3')
     page.locator('.hero').screenshot(path=str(Path(tmp.name)/'qr.png'))
     page.keyboard.press('Escape')
+    page.locator('a[href="#profile"]').click()
+    click('demo-role')
+    page.get_by_text("Войти как преподаватель").wait_for()
     page.click('#check-in')
     page.locator('input[type=file]').set_input_files(str(Path(tmp.name)/'qr.png'))
     page.click('form[data-api=check] button')
     page.wait_for_selector('dialog',state='hidden')
     page.locator('a[href="#profile"]').click()
     page.wait_for_selector('.profile-header')
+    click('calendar')
+    page.get_by_text("Каждый день в 06:00 МСК").wait_for()
+    page.fill('input[name=url]', 'https://newlms.misis.ru/calendar/export_execute.php?userid=8&authtoken=test')
+    with patch.object(server,'fetch_calendar',return_value=[[server.now().date().isoformat()+'T18:00','Лабораторная по физике']]):
+        page.get_by_role('button',name='Подключить календарь').click()
+        page.wait_for_selector('dialog',state='hidden')
+    click('calendar')
+    page.get_by_text("Лабораторная по физике",exact=False).wait_for()
+    assert page.get_by_role('button',name='Обновить сейчас',exact=False).is_disabled()
+    page.get_by_text('Изменить подключение').click()
+    page.get_by_role('button',name='Отключить и удалить подписку').click()
+    page.wait_for_selector('dialog',state='hidden')
     click('visits')
     page.wait_for_selector('text=✓')
     page.keyboard.press('Escape')
+    click('demo-role')
     click('admin')
     click('edit')
     page.locator('select[name=kind]').select_option(label="Ментор")
@@ -61,17 +81,19 @@ with sync_playwright() as pw:
     page.wait_for_selector('dialog',state='hidden')
     for mode in ('Интенсив','Семестровый'):
         click('admin')
-        click('launch')
+        page.locator('dialog [data-do=launch]').click()
         page.select_option('[name=format]',label=mode)
         if mode=='Семестровый':
             page.select_option('[name=club]',index=1)
         for k,v in dict(title=mode,body='Программа',place='Б-111',start='2027-09-24T18:00',
                         ends='2027-12-24' if mode=='Семестровый' else '2027-09-26',finish='19:30').items():
             page.fill(f'[name={k}]',v)
+        page.locator('input[name=photo]').set_input_files(str(Path(tmp.name)/'qr.png'))
         page.click('form[data-api] button')
         page.wait_for_selector('dialog',state='hidden')
         click('admin')
         page.locator('dialog .tile strong').filter(has_text=mode).first.wait_for()
+        page.wait_for_function("document.querySelector('dialog .course-cover img')?.naturalWidth > 0")
         page.keyboard.press('Escape')
     page.locator('a[href="#today"]').first.click()
     page.wait_for_selector('.wave')

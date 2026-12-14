@@ -77,6 +77,7 @@ with sync_playwright() as pw:
     page.wait_for_selector('dialog', state='hidden')
     assert page.evaluate('document.documentElement.dataset.theme') == 'light'
 
+    click('demo-role')
     click('admin')
     page.locator('dialog').get_by_text('Тестовое сообщение об ошибке').wait_for()
     click('review-dispute:1')
@@ -84,6 +85,8 @@ with sync_playwright() as pw:
     click('admin')
     click('review-achievement:1')
     page.wait_for_selector('dialog', state='hidden')
+    page.locator('dialog').wait_for(state='hidden')
+    click('demo-role')
     page.get_by_text('100 XP', exact=True).wait_for()
 
     click('customize')
@@ -98,7 +101,6 @@ with sync_playwright() as pw:
     for width in (320, 390, 680):
         page.set_viewport_size({'width': width, 'height': 844})
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-    page.screenshot(path='.preview-features.png', full_page=True)
     assert not errors, errors
     browser.close()
 

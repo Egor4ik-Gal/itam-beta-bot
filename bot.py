@@ -57,6 +57,7 @@ def run():
     try:
         telegram('getMe')
         news.start()
+        s.start_calendar_sync()
         threading.Thread(target=web.run,daemon=True).start()
         url = os.getenv('APP_URL','')
         if not url:

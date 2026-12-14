@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 240">
+<linearGradient id="g" x2="1" y2="1"><stop stop-color="#08394e"/><stop offset="1" stop-color="#24b8af"/></linearGradient>
+<rect width="600" height="240" fill="url(#g)"/>
+<g fill="none" stroke="#71e9df" stroke-width="3"><path d="M-10 200 90 100 190 200 90 300ZM-10 165 90 65 190 165M-10 130 90 30 190 130M400 80 510 -30 620 80 510 190ZM400 115 510 225 620 115M400 150 510 260 620 150"/></g>
+<text x="300" y="155" text-anchor="middle" font-family="monospace" font-size="104" font-weight="bold" fill="white">C++</text>
+</svg>

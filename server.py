@@ -8,14 +8,17 @@ import re
 import secrets
 import sqlite3
 import time
+import threading
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.request import build_opener, HTTPRedirectHandler
 
 import qrcode
 import zxingcpp
 import news
 from flask import Flask, abort, g, jsonify, request, send_file
+from cryptography.fernet import Fernet
 from icalendar import Calendar
 from PIL import Image
 from werkzeug.exceptions import HTTPException
@@ -52,6 +55,11 @@ def setup():
     db = connect()
     db.executescript("""
     CREATE TABLE IF NOT EXISTS students(id INTEGER PRIMARY KEY,name TEXT,grp TEXT,custom TEXT,calendar TEXT DEFAULT '[]');
+    CREATE TABLE IF NOT EXISTS moodle_limits(
+        student INTEGER PRIMARY KEY REFERENCES students, retry_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS moodle_feeds(
+        student INTEGER PRIMARY KEY REFERENCES students, secret BLOB NOT NULL,
+        events TEXT NOT NULL, synced TEXT NOT NULL, next_check INTEGER NOT NULL, failed INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS groupset(name TEXT PRIMARY KEY,lessons TEXT);
     CREATE TABLE IF NOT EXISTS courses(item INTEGER PRIMARY KEY REFERENCES items,lessons TEXT);
     CREATE TABLE IF NOT EXISTS terms(item INTEGER PRIMARY KEY REFERENCES items,format TEXT,club INTEGER REFERENCES items,ends TEXT,repeat TEXT,finish TEXT);
@@ -67,6 +75,7 @@ def setup():
     CREATE TABLE IF NOT EXISTS disputes(id INTEGER PRIMARY KEY,student INTEGER REFERENCES students,item INTEGER REFERENCES items,day TEXT,reason TEXT,status TEXT DEFAULT 'pending',created TEXT,reviewed TEXT);
     """)
     migrations = {
+        'students': {'deadlines': "TEXT DEFAULT '[]'"},
         'items': {'reward_text': "TEXT DEFAULT ''", 'reward_type': "TEXT DEFAULT 'medal'"},
         'profiles': {'contact': "TEXT DEFAULT ''"},
         'achievements': {'item': 'INTEGER REFERENCES items', 'anonymous': 'INTEGER DEFAULT 0'},
@@ -78,9 +87,6 @@ def setup():
             if column not in existing:
                 db.execute(f'alter table {table} add column {column} {definition}')
     if DEMO and not db.execute('select 1 from items').fetchone():
-        template = (ROOT / 'itam-mini-app/schedule.csv').read_text('utf-8-sig')
-        for n, group in enumerate(('ИКН-01 · демо','ИНМ-01 · демо'), 1):
-            db.execute('insert into groupset values(?,?)', (group, json.dumps(parse_csv(template.replace('Б-204',f'Б-20{n}')))))
         for kind, title, body, place, days in [
             ('Курс','Алгоритмы с нуля','Разберём поиск и сортировку на Python. Возьми ноутбук.','Б-204',1),
             ('Хакатон','ITAM Hack','Знакомство с кейсами и формирование команд.','Точка кипения',2),
@@ -92,6 +98,7 @@ def setup():
             db.execute('insert into items(kind,title,body,place,start,capacity,updated) values(?,?,?,?,?,?,?)',
                        (kind,title,body,place,start,30,now().isoformat()))
     if DEMO:
+        seed_demo(db)
         for name, field, about in [
             ('Лера', 'Frontend · React', 'Помогу собрать первый сайт и разобраться с JavaScript.'),
             ('Тимур', 'Алгоритмы · C++', 'Разберём задачи для первого контеста.'),
@@ -133,6 +140,45 @@ def setup():
             db.execute('insert or ignore into profiles(id,about,interests,contact,public) values(?,?,?,"lera_demo",1)',(uid,about,interests))
     sync_approved_rewards(db)
     db.close()
+
+
+def seed_demo(db):
+    template = (ROOT / 'itam-mini-app/schedule.csv').read_text('utf-8-sig')
+    schedules = {
+        'ИКН-01 · демо': """верхняя;Пн;09:00;10:35;Математический анализ;Б-201
+нижняя;Пн;10:50;12:25;Линейная алгебра;Г-112
+обе;Пн;12:40;14:15;Алгоритмы и структуры данных;Л-302
+обе;Вт;10:50;12:25;Базы данных;Б-310
+обе;Ср;14:30;16:05;Программирование;Л-301
+обе;Чт;09:00;10:35;Дискретная математика;Г-208
+обе;Пт;12:40;14:15;Компьютерные сети;Л-202""",
+        'ИНМ-01 · демо': """обе;Пн;14:30;16:05;Физика материалов;Г-312
+обе;Вт;09:00;10:35;Инженерная графика;Б-205
+верхняя;Вт;10:50;12:25;Лабораторная по химии;Л-110
+нижняя;Вт;12:40;14:15;Кристаллография;Г-104
+обе;Ср;10:50;12:25;Теоретическая механика;Б-201
+обе;Чт;16:20;17:55;Материаловедение;Л-215
+обе;Пт;09:00;10:35;Метрология;Г-310"""
+    }
+    for n, (group, rows) in enumerate(schedules.items(), 1):
+        old = json.dumps(parse_csv(template.replace('Б-204', f'Б-20{n}')))
+        lessons = json.dumps(parse_csv(template.splitlines()[0]+'\n'+rows))
+        db.execute("""insert into groupset values(?,?) on conflict(name)
+            do update set lessons=excluded.lessons where groupset.lessons=?""", (group, lessons, old))
+    db.execute("insert or ignore into students(id,name) values(104,'Мария Волкова')")
+    db.execute("""insert or ignore into profiles(id,about,interests,public)
+        values(104,'Преподаватель программирования. Веду практикумы и запускаю курсы ITAM.','Python, C++, алгоритмы',1)""")
+    for kind, title, body, place, offset, hour in [
+        ('Встреча','Разбор портфолио','Принеси макет в Figma. Вместе улучшим один экран.','Коворкинг Г',0,'19:00'),
+        ('Встреча','Python и пицца','За вечер соберём бота для студенческого чата. Нужен ноутбук.','Б-204',1,'18:30'),
+        ('Хакатон','Campus Jam','Соберите команду из 2–4 человек и придумайте сервис для кампуса.','Точка кипения',3,'11:00'),
+        ('Встреча','Вечер настолок','Знакомимся с клубами за партиями в настольные игры.','Холл Б',5,'17:00')
+    ]:
+        start = (now().date()+timedelta(days=offset)).isoformat()+'T'+hour
+        db.execute("""insert into items(kind,title,body,place,start,capacity,updated)
+            select ?,?,?,?,?,25,? where not exists
+            (select 1 from items where kind=? and title=? and start>=?)""",
+            (kind,title,body,place,start,now().isoformat(),kind,title,now().date().isoformat()))
 
 
 def parse_csv(text):
@@ -178,15 +224,18 @@ def auth():
     if DEMO:
         if request.host.split(':')[0] not in ('localhost','127.0.0.1') or request.headers.get('X-ITAM')!='1' or request.headers.get('X-Forwarded-For'):
             abort(403)
-        g.uid, name = 1,'Студент МИСИС'
+        g.admin = request.headers.get('X-Demo-Role') == 'teacher'
+        g.uid, name = (104,'Мария Волкова') if g.admin else (1,'Студент МИСИС')
     else:
         g.uid, name = identity(request.headers.get('X-Telegram-Init-Data',''))
-    g.admin = DEMO or str(g.uid) in ADMINS
+        g.admin = str(g.uid) in ADMINS
     if request.path.startswith('/api/admin/') and not g.admin:
         abort(403)
     g.db = connect()
     g.db.execute('begin immediate')
     g.db.execute('insert into students(id,name) values(?,?) on conflict(id) do update set name=excluded.name',(g.uid,name))
+    if DEMO and not g.admin:
+        g.db.execute("update students set grp='ИКН-01 · демо' where id=1 and custom is null and (grp is null or grp not in (select name from groupset))")
     g.db.execute('insert or ignore into profiles(id) values(?)',(g.uid,))
 
 
@@ -234,6 +283,11 @@ def state():
     group = g.db.execute('select lessons from groupset where name=?',(me['grp'],)).fetchone()
     lessons = json.loads(me['custom'] or (group[0] if group else '[]'))
     me['custom'] = bool(me['custom'])
+    feed = g.db.execute('select events,synced,failed from moodle_feeds where student=?',(g.uid,)).fetchone()
+    limit = g.db.execute('select retry_at from moodle_limits where student=?',(g.uid,)).fetchone()
+    me['refreshWait'] = max(0,limit[0]-int(time.time())) if limit else 0
+    me['feed'] = dict(events=json.loads(feed['events']),synced=feed['synced'],failed=bool(feed['failed'])) if feed else None
+    me['deadlines'] = json.loads(me['deadlines'])
     me['calendar'] = json.loads(me['calendar'])
     items = [dict(r) for r in g.db.execute("""select id,kind,title,body,place,start,capacity,updated,change,contact,reward_text,reward_type,photo is not null as photo,
         (select count(*) from members where item=items.id) as taken,
@@ -527,25 +581,204 @@ def schedule():
     return jsonify(ok=True)
 
 
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def moodle_deadlines(token):
+    start = int(time.time())
+    end = start + 90 * 86400
+    data = urlencode(dict(wstoken=token, moodlewsrestformat='json',
+        wsfunction='core_calendar_get_action_events_by_timesort',
+        timesortfrom=start, timesortto=end, limitnum=200)).encode()
+    try:
+        with build_opener(NoRedirect()).open('https://newlms.misis.ru/webservice/rest/server.php',
+                                             data=data, timeout=8) as response:
+            result = json.loads(response.read(4000000))
+        if result.get('exception') or result.get('warnings'):
+            abort(422,'Moodle отклонил запрос. Проверь токен и разрешения веб-сервиса или загрузи .ics.')
+        entries = []
+        for event in result['events']:
+            if (event.get('modulename'),event.get('eventtype')) not in {('assign','due'),('quiz','close')}:
+                continue
+            ts = int(event['timesort'])
+            if start <= ts <= end:
+                course = (event.get('course') or {}).get('fullname')
+                title = ' · '.join(filter(None,[course,event['name']]))
+                entries.append([datetime.fromtimestamp(ts,MSK).isoformat()[:16],title])
+        return sorted(entries)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        abort(502,'Не удалось получить календарь Moodle. Попробуй позже или загрузи .ics.')
+
+
+@app.post('/api/moodle')
+def moodle():
+    if request.form.get('clear') == '1':
+        entries = []
+    else:
+        token = request.form.get('token','').strip()
+        if not re.fullmatch('[a-zA-Z0-9]{32}', token):
+            abort(422,'Нужен личный токен веб-сервиса Moodle из 32 символов.')
+        g.db.commit()  # Release the SQLite write lock during the network request.
+        entries = moodle_deadlines(token)
+    g.db.execute('update students set deadlines=? where id=?',(json.dumps(entries),g.uid))
+    return jsonify(ok=True,count=len(entries))
+
+
+def parse_calendar(data):
+    if len(data)>1000000:
+        raise ValueError
+    calendar = Calendar.from_ical(data)
+    if calendar.name != 'VCALENDAR':
+        raise ValueError
+    entries = set()
+    for event in calendar.walk('VEVENT'):
+        if event.get('STATUS') == 'CANCELLED':
+            continue
+        dt = event.decoded('DTSTART')
+        if isinstance(dt,datetime) and dt.tzinfo:
+            dt = dt.astimezone(MSK)
+        title = str(event['SUMMARY'])
+        if 'CATEGORIES' in event:
+            title = str(event['CATEGORIES'].cats[0])+' · '+title
+        if 'DTEND' in event:
+            end = event.decoded('DTEND')
+            if isinstance(end,datetime) and end.tzinfo:
+                end = end.astimezone(MSK)
+            if isinstance(end,datetime) and end != dt:
+                title += end.strftime(' · до %d.%m %H:%M')
+        entries.add((dt.isoformat()[:16],title))
+    return sorted(entries)
+
+
 @app.post('/api/calendar')
 def calendar():
     entries = []
     if 'file' in request.files:
         try:
-            data = request.files['file'].read(1000001)
-            if len(data)>1000000:
-                raise ValueError
-            for event in Calendar.from_ical(data).walk('VEVENT'):
-                dt = event.decoded('DTSTART')
-                if isinstance(dt,datetime) and dt.tzinfo:
-                    dt = dt.astimezone(MSK)
-                entries.append([dt.isoformat()[:16],str(event['SUMMARY'])])
+            entries = parse_calendar(request.files['file'].read(1000001))
             if not entries:
                 raise ValueError
         except Exception:
             abort(422,'Нужен календарь .ics с событиями до 1 МБ')
     g.db.execute('update students set calendar=? where id=?',(json.dumps(entries),g.uid))
     return jsonify(ok=True)
+
+
+def feed_cipher():
+    path = DB.with_suffix('.moodle.key')
+    if not path.exists():
+        try:
+            with path.open('xb') as key:
+                key.write(Fernet.generate_key())
+        except FileExistsError:
+            pass
+    return Fernet(path.read_bytes())
+
+
+def validate_feed(url):
+    parts = urlsplit(url)
+    params = dict(parse_qsl(parts.query))
+    if (len(url)>4096 or parts.scheme!='https' or parts.netloc!='newlms.misis.ru'
+            or parts.path!='/calendar/export_execute.php' or parts.fragment
+            or not params.get('authtoken') or not (params.get('userid') or params.get('username'))):
+        raise ValueError
+
+
+
+def fetch_calendar(url):
+    validate_feed(url)
+    with build_opener(NoRedirect()).open(url,timeout=10) as response:
+        return parse_calendar(response.read(1000001))
+
+
+def next_calendar_sync():
+    current = now().replace(tzinfo=MSK)
+    morning = current.replace(hour=6,minute=0,second=0)
+    if morning <= current:
+        morning += timedelta(days=1)
+    return int(morning.timestamp())
+
+
+def refresh_feed(db, uid, secret):
+    # The secret also identifies the subscription in case it changes during the request.
+    try:
+        url = feed_cipher().decrypt(secret).decode()
+        entries = fetch_calendar(url)
+    except Exception:
+        # Network exceptions can contain the private URL. Never log or return them.
+        db.execute('update moodle_feeds set failed=1,next_check=? where student=? and secret=?',
+                   (next_calendar_sync(),uid,secret))
+        return None
+    changed = db.execute("""update moodle_feeds set events=?,synced=?,failed=0,next_check=?
+                            where student=? and secret=?""",
+                         (json.dumps(entries),now().isoformat(),next_calendar_sync(),uid,secret))
+    return len(entries) if changed.rowcount else None
+
+
+def sync_due_feeds():
+    db = connect()
+    try:
+        for row in db.execute('select student,secret from moodle_feeds where next_check<=?',
+                              (int(time.time()),)).fetchall():
+            refresh_feed(db,row['student'],row['secret'])
+    finally:
+        db.close()
+
+
+def start_calendar_sync():
+    def worker():
+        while True:
+            try:
+                sync_due_feeds()
+            except sqlite3.Error:
+                app.logger.warning('Не удалось обновить календари в базе данных')
+            time.sleep(60-time.time()%60)
+    threading.Thread(target=worker,daemon=True,name='moodle-calendar').start()
+
+
+@app.post('/api/calendar/feed')
+def calendar_feed():
+    action = request.form.get('action')
+    if action=='disconnect':
+        g.db.execute('delete from moodle_feeds where student=?',(g.uid,))
+        return jsonify(ok=True)
+    if action=='refresh':
+        feed = g.db.execute('select secret from moodle_feeds where student=?',(g.uid,)).fetchone()
+        if not feed:
+            abort(404,'Подключи календарь заново.')
+    elif action=='connect':
+        url = request.form.get('url','').strip()
+        try:
+            validate_feed(url)
+        except ValueError:
+            abort(422,'Вставь персональный URL экспорта календаря с newlms.misis.ru.')
+    else:
+        abort(422,'Выбери действие с календарём.')
+
+    # Reserve before network I/O, under the request's BEGIN IMMEDIATE lock.
+    stamp = int(time.time())
+    limit = g.db.execute('select retry_at from moodle_limits where student=?',(g.uid,)).fetchone()
+    if limit and limit[0]>stamp:
+        wait = limit[0]-stamp
+        return jsonify(error=f'Повторить можно через {wait} сек.'),429,{'Retry-After':str(wait)}
+    g.db.execute('insert or replace into moodle_limits values(?,?)',(g.uid,stamp+300))
+    g.db.commit()
+    if action=='refresh':
+        count = refresh_feed(g.db,g.uid,feed['secret'])
+        if count is None:
+            abort(502,'Обновление не удалось. Сохранили прошлые события. Проверь ссылку в Moodle.')
+    else:
+        try:
+            events = fetch_calendar(url)
+        except Exception:
+            abort(422,'Не удалось прочитать календарь до 1 МБ. Проверь ссылку и доступность Moodle.')
+        secret = feed_cipher().encrypt(url.encode())
+        g.db.execute("""insert or replace into moodle_feeds(student,secret,events,synced,next_check)
+                        values(?,?,?,?,?)""",(g.uid,secret,json.dumps(events),now().isoformat(),next_calendar_sync()))
+        count = len(events)
+    return jsonify(ok=True,count=count)
 
 
 def get_item(key):
@@ -762,4 +995,5 @@ if __name__=='__main__':
         raise SystemExit('Нужен BOT_TOKEN в .env')
     setup()
     news.start()
+    start_calendar_sync()
     serve(app,host='127.0.0.1',port=53128 if DEMO else 8080)

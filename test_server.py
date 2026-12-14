@@ -36,6 +36,40 @@ class Tests(unittest.TestCase):
     def state(self):
         return self.client.get('/api/state',headers=self.student).json
 
+    def test_demo_profiles_and_schedule(self):
+        with patch.object(s,'DEMO',True):
+            s.setup()
+            headers={'X-ITAM':'1'}
+            student=self.client.get('/api/state',headers=headers).json
+            self.assertFalse(student['admin'])
+            self.assertTrue(student['lessons'])
+            self.assertEqual(sum(i['title']=='Campus Jam' for i in student['items']),1)
+            self.client.post('/api/schedule',headers=headers,data={'group':'ИНМ-01 · демо'})
+            self.assertNotEqual(student['lessons'],self.client.get('/api/state',headers=headers).json['lessons'])
+            headers['X-Demo-Role']='teacher'
+            teacher=self.client.get('/api/state',headers=headers).json
+            self.assertTrue(teacher['admin'])
+            self.assertNotEqual(student['me']['id'],teacher['me']['id'])
+        self.assertFalse(self.client.get('/api/state',headers={**self.student,**headers}).json['admin'])
+
+    def test_moodle_import(self):
+        token='a'*32
+        ts=int(time.time())+3600
+        events=[dict(modulename=mod,eventtype=kind,name=name,timesort=ts,course={'fullname':'Python'})
+                for mod,kind,name in [('assign','due','Лаба'),('quiz','close','КР'),('quiz','open','Старт')]]
+        with patch.object(s,'build_opener') as opener:
+            response=opener.return_value.open.return_value.__enter__.return_value
+            response.read.return_value=json.dumps({'events':events}).encode()
+            result=self.client.post('/api/moodle',headers=self.student,data={'token':token})
+            self.assertEqual(result.json['count'],2)
+            entries=self.state()['me']['deadlines']
+            self.assertEqual(entries[0],[s.datetime.fromtimestamp(ts,s.MSK).isoformat()[:16],'Python · КР'])
+            self.assertNotIn(token,json.dumps(self.state()))
+            self.assertFalse(self.client.get('/api/state',headers=self.admin).json['me']['deadlines'])
+            response.read.return_value=b'{"exception":"invalidtoken"}'
+            self.assertEqual(self.client.post('/api/moodle',headers=self.student,data={'token':token}).status_code,422)
+            self.assertEqual(self.state()['me']['deadlines'],entries)
+
     def test_permissions(self):
         for headers in ({},self.headers(1,90000),{'X-Telegram-Init-Data':'hash=bad'}):
             self.assertEqual(self.client.get('/api/state',headers=headers).status_code,401)
@@ -101,6 +135,51 @@ class Tests(unittest.TestCase):
         self.client.post('/api/join/1',headers=self.student)
         self.assertEqual(self.client.get('/api/file/1',headers=self.student).status_code,403)
         self.assertEqual(self.client.get('/api/file/2',headers=self.student).data,b'data')
+
+    def test_calendar_schedule(self):
+        for hour,minute,day in [(5,59,14),(6,0,15),(23,59,15)]:
+            with patch.object(s,'now',return_value=s.datetime(2026,12,14,hour,minute)):
+                self.assertEqual(s.datetime.fromtimestamp(s.next_calendar_sync(),s.MSK),
+                                 s.datetime(2026,12,day,6,tzinfo=s.MSK))
+
+    @patch.object(s,'build_opener')
+    def test_subscription(self,opener):
+        feed='https://newlms.misis.ru/calendar/export_execute.php?userid=9&authtoken=privatevalue'
+        def post(action,url=feed):
+            return self.client.post('/api/calendar/feed',headers=self.student,data=dict(action=action,url=url))
+        for url in [feed.replace('https','http'),feed.replace('.ru','.ru.invalid'),feed.split('?')[0]]:
+            self.assertEqual(post('connect',url).status_code,422)
+        opener.assert_not_called()
+        response=opener.return_value.open.return_value.__enter__.return_value
+        ics=b'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nDTSTART:20261214T060000Z\r\nCATEGORIES:Math\r\nSUMMARY:Lab\r\nEND:VEVENT\r\nEND:VCALENDAR'
+        response.read.return_value=ics
+        self.assertEqual(post('connect').json['count'],1)
+        self.assertEqual(self.state()['me']['feed']['events'],[['2026-12-14T09:00','Math · Lab']])
+        self.assertNotIn('privatevalue',json.dumps(self.state()))
+        self.assertNotIn(b'privatevalue',s.DB.read_bytes())
+        self.assertIsNone(self.client.get('/api/state',headers=self.admin).json['me']['feed'])
+        self.assertEqual(post('refresh').status_code,429)
+        self.assertEqual(post('connect').status_code,429)
+        s.sync_due_feeds()
+        self.assertEqual(response.read.call_count,1)
+        db=s.connect()
+        self.addCleanup(db.close)
+        db.execute('update moodle_feeds set next_check=0')
+        response.read.return_value=ics.replace(b'T0600',b'T1100')
+        s.sync_due_feeds()
+        self.assertEqual(self.state()['me']['feed']['events'][0][0],'2026-12-14T14:00')
+        db.execute('update moodle_limits set retry_at=0')
+        response.read.return_value=b'<html>Login</html>'
+        self.assertEqual(post('refresh').status_code,502)
+        self.assertTrue(self.state()['me']['feed']['failed'])
+        self.assertEqual(len(self.state()['me']['feed']['events']),1)
+        self.assertEqual(post('refresh').status_code,429)
+        db.execute('update moodle_limits set retry_at=0')
+        response.read.return_value=ics
+        self.assertEqual(post('refresh').json['count'],1)
+        self.assertFalse(self.state()['me']['feed']['failed'])
+        self.assertEqual(post('disconnect').status_code,200)
+        self.assertIsNone(self.state()['me']['feed'])
 
     def test_ics(self):
         data=b'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nDTSTART:20261214T060000Z\r\nSUMMARY:Lab\r\nEND:VEVENT\r\nEND:VCALENDAR'
